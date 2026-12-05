@@ -7,8 +7,8 @@
 (function () {
   'use strict';
 
-  var STORAGE_KEY = 'evolve_lib_v2';
-  var VERSION = 2;
+  var STORAGE_KEY = 'evolve_lib_v4';
+  var VERSION = 4;
   var CAP_NEW = 40;            // 每类非种子条目软上限（超限先淘汰权重最低的 active，seed 永不淘汰）
   var EXPAND_COOLDOWN_MS = 60000; // 扩库节流，避免连续触发狂打 API
   var EXPAND_COUNT = 8;        // 每次扩库让 LLM 生成的新候选条数
@@ -19,6 +19,7 @@
   var db = null;               // 内存缓存（localStorage 的单一真相源，变更后 save()）
   var epochShown = [];         // 本轮 generate 实际暴露给模型的项（{catKey,item,shape}），bumpEpoch 时清空，供复制归因只用"真暴露过"的项
   var lastExpandAt = 0;        // 上次扩库时间戳，节流用
+  var legacyCleanupPending = true;
 
   // ---- 类别 → 原生 shape 映射（payload 保留原生结构，现有 joinArr/formulasBlock 等格式化器无需改）----
   function fieldShape(field) {
@@ -69,13 +70,18 @@
     if (shape === 'titlelines') return (p && p.title) ? p.title : '';
     return '';
   }
+  function fragments(str) {
+    return str.split(/[^\u4e00-\u9fa5A-Za-z0-9]+/).filter(function (fragment, index, parts) {
+      return fragment.length >= 3 && parts.indexOf(fragment) === index;
+    });
+  }
   // 归因用：返回该项"会出现在生成文案里"的候选子串（短于 3 字的跳过，谐音/样例不参与归因）
   function matchKeys(it, shape) {
     var p = it.payload, out = [];
     if (shape === 'string') {
-      if (typeof p === 'string' && p.length >= 3) out.push(p);
+      if (typeof p === 'string' && p.length >= 3) out = [p].concat(fragments(p));
     } else if (shape === 'tplex') {
-      if (p && p.tpl) { var t = String(p.tpl).replace(/[XＸ\[\]【】]/g, ''); if (t.length >= 3) out.push(t); }
+      if (p && p.tpl) out = fragments(String(p.tpl).replace(/[XＸ]/g, ' '));
       if (p && p.ex && String(p.ex).length >= 3) out.push(String(p.ex));
     }
     return out;
@@ -87,7 +93,13 @@
   }
   function save() {
     if (!db) return;
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); } catch (e) {}
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); } catch (e) { return; }
+    // 确认 evolve_lib_v4 写盘成功后才清理旧库。
+    if (!legacyCleanupPending) return;
+    legacyCleanupPending = false;
+    ['evolve_lib_v1', 'evolve_lib_v2', 'evolve_lib_v3'].forEach(function (key) {
+      try { localStorage.removeItem(key); } catch (e) { legacyCleanupPending = true; }
+    });
   }
   function makeSeedItem(catKey, el, shape, idx) {
     return {
@@ -117,14 +129,20 @@
     var parsed = null;
     if (raw) { try { parsed = JSON.parse(raw); } catch (e) {} }
     if (!parsed || parsed.version !== VERSION) {
-      db = freshDB(); seed(); save(); return db;
+      db = freshDB();
+      seed();
+    } else {
+      db = parsed;
+      if (db._cid == null) db._cid = 1;
+      if (!db.blacklist) db.blacklist = [];
+      if (!db.items) db.items = {};
+      if (db.epoch == null) db.epoch = 0;
+      var validKeys = catConfigs().map(function (cfg) { return cfg.key; });
+      Object.keys(db.items).forEach(function (catKey) {
+        if (validKeys.indexOf(catKey) === -1) delete db.items[catKey];
+      });
+      ensureSeeded();
     }
-    db = parsed;
-    if (db._cid == null) db._cid = 1;
-    if (!db.blacklist) db.blacklist = [];
-    if (!db.items) db.items = {};
-    if (db.epoch == null) db.epoch = 0;
-    ensureSeeded();
     save();
     return db;
   }
@@ -157,7 +175,9 @@
   function sample(catKey, k) {
     var d = load();
     var shape = shapeOfCatKey(catKey);
-    var pool = (d.items[catKey] || []).filter(function (it) { return !isBanned(it, shape); });
+    var pool = (d.items[catKey] || []).filter(function (it) {
+      return !isBanned(it, shape) && isCleanPayload(it.payload, shape);
+    });
     if (!pool.length) return [];
     var take = Math.min(k, pool.length);
     var picked = [];
@@ -278,6 +298,25 @@
     return false;
   }
 
+  function isCleanText(s) {
+    var patterns = window.PromptEngine && window.PromptEngine.FACT_PATTERNS;
+    if (!patterns) return !containsProductParam(s);
+    return !Object.keys(patterns).some(function (category) {
+      var pattern = patterns[category];
+      pattern.lastIndex = 0;
+      return pattern.test(s);
+    });
+  }
+
+  function isCleanPayload(payload, shape) {
+    if (shape === 'string') return typeof payload === 'string' && isCleanText(payload);
+    if (!payload) return false;
+    if (shape === 'tplex') return isCleanText(payload.tpl) && isCleanText(payload.ex);
+    if (shape === 'wm') return isCleanText(payload.w) && isCleanText(payload.m);
+    if (shape === 'titlelines') return isCleanText(payload.title) && Array.isArray(payload.lines) && payload.lines.every(isCleanText);
+    return false;
+  }
+
   // ---- 异步扩库（主结果渲染后触发，节流；仅红线安全类别）----
   var EXPAND_STYLE_FIELDS = ['formulas', 'signatures', 'titlePatterns', 'praise', 'persona', 'emojiCombos', 'palette'];
   function buildExpandPrompt(field, shape, anchors) {
@@ -327,7 +366,7 @@
     var arr = d.items[catKey] || [];
     // 风格锚：取 seed+active（不含候选）的一半，夹在 [ANCHOR_MIN, ANCHOR_MAX]，并随机抽样
     // —— 每次扩库看到不同的锚子集 -> 新候选更多样；锚只用已验证的种子/转正项防漂移
-    var nonCand = arr.filter(function (it) { return it.tier !== 'candidate'; });
+    var nonCand = arr.filter(function (it) { return it.tier !== 'candidate' && isCleanPayload(it.payload, shape); });
     var anchorCount = Math.min(Math.max(ANCHOR_MIN, Math.min(ANCHOR_MAX, Math.round(nonCand.length * 4 / 5))), nonCand.length);
     var aPool = nonCand.slice();
     for (var ai = aPool.length - 1; ai > 0; ai--) {
@@ -349,7 +388,7 @@
       if (!payload) return;
       var sig = sigOf({ payload: payload }, shape);
       if (!sig || existing[sig] || d.blacklist.indexOf(sig) !== -1) return;
-      if (containsProductParam(sig)) return;            // 红线安全网
+      if (!isCleanPayload(payload, shape)) return;
       arr.push({ id: catKey + ':c' + (d._cid++), payload: payload, tier: 'candidate', shown: 0, copy: 0, dislike: 0, lastShownEpoch: -999, createdAt: d.epoch });
       existing[sig] = true; added++;
     });
@@ -438,6 +477,7 @@
   load();
 
   window.EVOLVE = {
+    isCleanText: isCleanText,
     bumpEpoch: bumpEpoch,
     sample: sample,
     recordCopy: recordCopy,

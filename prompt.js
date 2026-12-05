@@ -3,6 +3,22 @@
 (function () {
   'use strict';
 
+  var FACT_PATTERNS = {
+    // 价格的几种结构：💰19 ｜ 19r、19元、29.9米、9块9（后面可带数量：29元3副）｜ 5片装 ｜ 29拿下三副、29 3副 ｜ 29三副
+    // ｜ 三副29、一副只要29、三副任选69 ｜ 十九元、二十九块 ｜ 九块九
+    prices: /(?:💰\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*(?:r\b|元|块\d(?![毛分折块])|块|米|💰)(?:\s*(?:拿下|入手|任选|只要|仅)?\s*[一二两三四五六七八九十\d]+\s*副)?|\d+(?:\.\d+)?\s*(?:十片|[片盒]装)|\d+(?:\.\d+)?(?:\s*(?:拿下|入手|只要|仅)\s*|\s+)[一二两三四五六七八九十\d]+\s*副|\d+(?:\.\d+)?[一二两三四五六七八九十]+\s*副|[一二两三四五六七八九十\d]+\s*副\s*(?:只要|仅|入手|拿下|任选|到手|包邮)?\s*\d+(?:\.\d+)?(?![\d片张个种款度件年天折色次回层小岁倍枚颗盒组套对只条类号版排期轮批连])|(?:[二三四五六七八九]十[一二三四五六七八九]?|十[一二三四五六七八九]?|[一二两三四五六七八九十]百[一二三四五六七八九十]*|[一二三四五六七八九]千[一二三四五六七八九十]*)\s*(?:元|块)|[二三四五六七八九]块[一二三四五六七八九](?![毛分折块]))/gi,
+    diameters: /\d+(?:\.\d+)?\s*mm/gi,
+    cycles: /(?:日抛|月抛|季抛|半年抛|年抛)/g,
+    axis: /(?:非定轴|定轴|定位高光|不乱转)/g,
+    degrees: /(?:平光|无度数|有度数|(?:近视|度数)[:：]?\s*\d+\s*度?)/g,
+    promotions: /(?:清仓|最后一批|最后现货|售空不补|绝版|停产|退市|手慢(?:无|🈚️?)|限时|现货|缺货|下架)/g,
+    claims: /(?:深瞳(?:也能)?显色|浅瞳(?:也能)?显色|显白|融瞳|放大(?:双眼|感)|小直径|大直径|舒适|不磨眼|不滑片|原相机|原图直出|无滤镜|Live实况|实拍)/gi
+  };
+  var FACT_CATEGORIES = Object.keys(FACT_PATTERNS);
+  // 紧跟在事实词前面的否定词。「无」单独算否定（暂无现货），「无感」「无损」「无痕」是完整的词，不算。
+  var NEGATED_PREFIX = /(?:不|不是|别|勿|没|没有|未|非|无(?!感|损|痕)|不再|不要|不用|无需|不打算|不考虑)[\s，。！？、,.!?；;：:…～~「」『』（）()【】]*$/;
+  var IMAGE_BLOCK = /材质|硅水凝胶|透氧|透气|含水|异物感|舒服|舒适|磨眼|滑片|干涩|保湿|润滑|保健|护眼|治疗|抗菌|防紫|UV|度数|近视|散光|品牌|官网|旗舰店/i;
+
   function joinArr(a, sep) { return (a || []).join(sep || '、'); }
   function formulasBlock(fs) {
     return (fs || []).map(function (f) { return '· ' + f.tpl + '  （例：' + f.ex + '）'; }).join('\n');
@@ -17,9 +33,9 @@
   }
 
   function uniq(arr) {
-    var seen = {}, out = [];
+    var seen = Object.create(null), out = [];
     (arr || []).forEach(function (x) {
-      var key = String(x || '').toLowerCase().replace(/\s+/g, '');
+      var key = normalizeFact(x);
       if (key && !seen[key]) { seen[key] = true; out.push(String(x).trim()); }
     });
     return out;
@@ -32,63 +48,60 @@
     return uniq(out);
   }
 
-  // 只提取结构明确、可以机械核验的事实。颜色名保持在原始材料中，不做猜测式抽取。
-  function extractProductFacts(pastCopies, keywords) {
-    var source = [pastCopies || '', keywords || ''].join('\n').trim();
-    var colorSource = source.replace(/(?:显白|白搭|黑科技|深瞳|浅瞳|白皮|黄皮)/g, '');
-    var colorTokens = matches(colorSource, /(?:克莱因|酒红|烟灰|雾霾|奶茶|蜜糖色|金色|银色|白色|黑色|白瞳|黑瞳|琥珀|翡翠|香槟|玫瑰|樱花|海盐|黛色|裸色|藕色|茶色|咖色|杏色|红|橙|黄|绿|青|蓝|紫|粉|棕|褐|灰)/g);
+  function hasFactToken(text) {
+    return FACT_CATEGORIES.some(function (category) {
+      var pattern = FACT_PATTERNS[category];
+      pattern.lastIndex = 0;
+      return pattern.test(text);
+    });
+  }
+
+  function extractLayer(text, negated) {
+    var layer = {};
+    FACT_CATEGORIES.forEach(function (category) {
+      var pattern = FACT_PATTERNS[category], positive = [], match;
+      pattern.lastIndex = 0;
+      while ((match = pattern.exec(text))) {
+        var target = NEGATED_PREFIX.test(text.slice(0, match.index)) ? negated : positive;
+        target.push(match[0]);
+      }
+      layer[category] = uniq(positive);
+    });
+    return layer;
+  }
+
+  function extractProductFacts(pastCopies, keywords, fixedFacts, imageElements) {
+    pastCopies = pastCopies || '';
+    keywords = keywords || '';
+    fixedFacts = fixedFacts || '';
+    var rawSource = [keywords, pastCopies, fixedFacts].join('\n');
+    var colorText = (rawSource + '\n' + (imageElements || '')).replace(/(?:显白|白搭|黑科技|深瞳|浅瞳|白皮|黄皮)/g, '');
+    var colors = matches(colorText, /(?:克莱因|酒红|烟灰|雾霾|奶茶|蜜糖色|金色|银色|白色|黑色|白瞳|黑瞳|琥珀|翡翠|香槟|玫瑰|樱花|海盐|黛色|裸色|藕色|茶色|咖色|杏色|红|橙|黄|绿|青|蓝|紫|粉|棕|褐|灰)/g);
+    var negated = [];
+    var layers = {
+      keywords: extractLayer(keywords, negated),
+      past: extractLayer(pastCopies, negated),
+      fixed: extractLayer(fixedFacts, negated)
+    };
     var facts = {
-      source: source,
-      prices: matches(source, /(?:💰\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*(?:r\b|元|块|💰|十片|[片盒]装))/gi),
-      diameters: matches(source, /\d+(?:\.\d+)?\s*mm/gi),
-      cycles: matches(source, /(?:日抛|月抛|季抛|半年抛|年抛)/g),
-      axis: matches(source, /(?:非定轴|定轴|定位高光|不乱转)/g),
-      degrees: matches(source, /(?:平光|无度数|有度数|(?:近视|度数)[:：]?\s*\d+\s*度?)/g),
-      promotions: matches(source, /(?:清仓|最后一批|最后现货|售空不补|绝版|停产|退市|手慢(?:无|🈚️)|限时|现货|缺货|下架)/g),
-      claims: matches(source, /(?:深瞳(?:也能)?显色|浅瞳(?:也能)?显色|显白|融瞳|放大(?:双眼|感)|小直径|大直径|舒适|不磨眼|不滑片|原相机|原图直出|无滤镜|Live实况|实拍)/gi)
+      rawSource: rawSource,
+      colorSource: colors.join('、'),
+      hasColor: colors.length > 0,
+      negated: uniq(negated),
+      layers: layers
     };
-    facts.colorSource = colorTokens.join('、');
-    facts.hasColor = colorTokens.length > 0;
-    facts.hasAnyStructured = !!(facts.prices.length || facts.diameters.length || facts.cycles.length || facts.axis.length || facts.degrees.length || facts.promotions.length);
+    var denied = facts.negated.map(normalizeFact);
+    var authorized = [];
+    FACT_CATEGORIES.forEach(function (category) {
+      var chosen = layers.keywords[category];
+      if (!chosen.length) chosen = layers.past[category];
+      if (!chosen.length) chosen = layers.fixed[category];
+      facts[category] = chosen.filter(function (token) { return denied.indexOf(normalizeFact(token)) === -1; });
+      authorized = authorized.concat(facts[category]);
+    });
+    facts.source = authorized.join(' ');
+    facts.pastForPrompt = stripUnauthorized(pastCopies, facts);
     return facts;
-  }
-
-  function resolveProductFacts(pastText, keywordText) {
-    if (!pastText || !keywordText) return extractProductFacts(pastText, keywordText);
-    var pastFacts = extractProductFacts(pastText, '');
-    var keywordFacts = extractProductFacts('', keywordText);
-    var combinedSource = [pastText, keywordText].join('\n').trim();
-    function preferKeyword(field) {
-      return keywordFacts[field].length ? keywordFacts[field].slice() : pastFacts[field].slice();
-    }
-    return {
-      source: combinedSource,
-      prices: preferKeyword('prices'),
-      diameters: preferKeyword('diameters'),
-      cycles: preferKeyword('cycles'),
-      axis: preferKeyword('axis'),
-      degrees: preferKeyword('degrees'),
-      promotions: preferKeyword('promotions'),
-      claims: preferKeyword('claims'),
-      colorSource: keywordFacts.hasColor ? keywordFacts.colorSource : pastFacts.colorSource,
-      hasColor: keywordFacts.hasColor || pastFacts.hasColor,
-      hasAnyStructured: keywordFacts.hasAnyStructured || pastFacts.hasAnyStructured
-    };
-  }
-
-  function factsBlock(facts) {
-    var lines = [];
-    function add(label, arr) { if (arr && arr.length) lines.push(label + '：' + arr.join('、')); }
-    add('价格', facts.prices);
-    add('直径', facts.diameters);
-    add('抛型', facts.cycles);
-    add('定轴/高光稳定', facts.axis);
-    add('度数', facts.degrees);
-    add('促销/库存状态', facts.promotions);
-    add('效果/拍摄声明', facts.claims);
-    if (facts.hasColor) lines.push('颜色/色号：原始材料中包含颜色描述，请沿用原文叫法或同色系氛围表达');
-    if (!lines.length) lines.push('未机械识别到数值型参数或固定规格；这是正常情况，不代表产品资料不足。');
-    return lines.join('\n');
   }
 
   function colorFamilies(text) {
@@ -117,222 +130,282 @@
     return matched.slice(0, limit);
   }
 
-  function sanitizeFewShot(f) {
-    function clean(s) {
-      return String(s || '')
-        .replace(/\d+(?:\.\d+)?\s*mm/gi, '[直径参数]')
-        .replace(/(?:💰\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*(?:r\b|元|块|💰|十片|[片盒]装))/gi, '[价格信息]')
-        .replace(/(?:日抛|月抛|季抛|半年抛|年抛)/g, '[抛型参数]')
-        .replace(/(?:非定轴|定轴|定位高光|不乱转)/g, '[规格卖点]')
-        .replace(/(?:平光|无度数|有度数|(?:近视|度数)[:：]?\s*\d+\s*度?)/g, '[度数参数]')
-        .replace(/(?:清仓|最后一批|最后现货|售空不补|绝版|停产|退市|手慢(?:无|🈚️)|限时|现货|缺货|下架)/g, '[促销信息]')
-        .replace(/(?:深瞳(?:也能)?显色|浅瞳(?:也能)?显色|显白|融瞳|放大(?:双眼|感)|小直径|大直径|舒适|不磨眼|不滑片|原相机|原图直出|无滤镜|Live实况|实拍)/gi, '[效果声明]');
-    }
-    return { title: clean(f.title), lines: (f.lines || []).map(clean) };
+  // 价格的等价键：金额 + 几副。「29三副任选」「三副任选29」「29元3副」是同一个价格；「29r」「29元」「29一副」同理。
+  // 中文数字的价格没有阿拉伯金额，返回空串，只按原样比对。
+  function priceKey(token) {
+    var text = String(token || '');
+    var quantity = /([一二两三四五六七八九十]+|\d+)\s*副/.exec(text);
+    // 「3副29」和「29三副」的金额都是副以外的那个数字，所以先摘掉「几副」再取金额
+    var rest = quantity
+      ? text.slice(0, quantity.index) + text.slice(quantity.index + quantity[0].length).replace(/^(?:只要|仅|入手|拿下|任选|到手|包邮)/, '')
+      : text;
+    var amount = /\d+(?:\.\d+)?/.exec(rest);
+    // 数字要刚好解释成「一个金额 + 可选的几副」才做等价比对。没有金额（二十九块）、去掉金额后还有数字
+    // （9块9 其实是 9.9 元）、或者根本不是价格（5片装）的，只按原样比对，宁可多提示也不放行。
+    if (!amount || /\d/.test(rest.slice(0, amount.index) + rest.slice(amount.index + amount[0].length)) || /[片盒]装$|十片$/.test(text)) return '';
+    if (!quantity) return amount[0] + '|';
+    var count = /^\d+$/.test(quantity[1]) ? parseInt(quantity[1], 10)
+      : { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 }[quantity[1]];
+    // 「19一副」和「19r」是同一个价格（一副本来就是默认单位），「29三副」不是
+    if (count === 1) return amount[0] + '|';
+    // 认不出的数量（比如「二十副」）原样进键，不同的写法不会被当成同一个价格
+    return amount[0] + '|' + (count || 'q' + quantity[1]);
   }
 
-  function sanitizeReference(s, facts) {
-    var out = String(s || '')
-      .replace(/\d+(?:\.\d+)?\s*mm/gi, '[用户已给直径]')
-      .replace(/(?:💰\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*(?:r\b|元|块|💰|十片|[片盒]装))/gi, '[用户已给价格]')
-      .replace(/(?:清仓|最后一批|最后现货|售空不补|绝版|停产|退市|手慢(?:无|🈚️)|限时|现货|缺货|下架)/g, '[用户已给促销信息]');
-    if (!facts.cycles.length) out = out.replace(/(?:日抛|月抛|季抛|半年抛|年抛)/g, '[用户已给抛型]');
-    if (!facts.axis.length) out = out.replace(/(?:非定轴|定轴|定位高光|不乱转)/g, '[用户已给规格]');
-    if (!facts.degrees.length) out = out.replace(/(?:平光|无度数|有度数|(?:近视|度数)[:：]?\s*\d+\s*度?)/g, '[用户已给度数]');
-    if (!facts.claims.length) out = out.replace(/(?:深瞳(?:也能)?显色|浅瞳(?:也能)?显色|显白|融瞳|放大(?:双眼|感)|小直径|大直径|舒适|不磨眼|不滑片|原相机|原图直出|无滤镜|Live实况|实拍)/gi, '[用户已给效果]');
-    return out;
-  }
-
-  function sanitizeStrings(arr, facts) {
-    return (arr || []).map(function (x) { return sanitizeReference(x, facts); });
-  }
-
-  function sanitizeFormulas(arr, facts) {
-    return (arr || []).map(function (f) {
-      return { tpl: sanitizeReference(f.tpl, facts), ex: sanitizeReference(f.ex, facts) };
+  function isAuthorized(token, categoryKey, facts) {
+    var normalized = normalizeFact(token);
+    var price = categoryKey === 'prices' ? priceKey(token) : '';
+    return (facts[categoryKey] || []).some(function (allowed) {
+      return normalizeFact(allowed) === normalized || (price !== '' && priceKey(allowed) === price);
     });
   }
 
-  function creativeAngles(n, facts) {
+  function stripUnauthorized(text, facts) {
+    var out = String(text || '');
+    var touched = {};
+    FACT_CATEGORIES.forEach(function (category) {
+      var pattern = FACT_PATTERNS[category];
+      pattern.lastIndex = 0;
+      out = out.replace(pattern, function (match) {
+        if (isAuthorized(match, category, facts)) return match;
+        // 删除时保留换行，行号不会串；记下删到了哪几行
+        var first = out.slice(0, arguments[arguments.length - 2]).split('\n').length - 1;
+        var lines = match.split('\n').length;
+        for (var i = 0; i < lines; i++) touched[first + i] = true;
+        return match.replace(/[^\r\n]/g, '');
+      });
+    });
+    // 删过事实、删完只剩标点的行整行去掉，免得「，！」这类残句进提示词；
+    // 原本就只有 emoji 或标点的装饰行没被动过，照常保留
+    return out.split('\n').map(function (line, index) {
+      var cleaned = line.replace(/[^\S\r\n]+/g, ' ').replace(/^ | $/g, '');
+      return touched[index] && !/[\w\u4e00-\u9fa5]/.test(cleaned) ? '' : cleaned;
+    }).join('\n');
+  }
+
+  function factGiven(facts, token) {
+    if (!hasFactToken(token)) return facts.rawSource.indexOf(token) !== -1;
+    return FACT_CATEGORIES.some(function (category) {
+      return isAuthorized(token, category, facts);
+    });
+  }
+
+  function selectHooks(facts, hooks) {
+    var selected = [];
+    (hooks || []).forEach(function (hook) {
+      var applies = hook.when.every(function (token) {
+        return token === 'price' ? facts.prices.length >= (hook.minPrices || 1) : factGiven(facts, token);
+      });
+      if (applies) selected.push({ when: hook.when, say: hook.say.replace(/\{price\}/g, facts.prices[0] || '') });
+    });
+    return selected;
+  }
+
+  function angleList(facts) {
     var pool = [
-      '第一眼视觉冲击：突出用户已给颜色带来的上眼感受',
+      '第一眼视觉冲击：突出用户给出的颜色带来的上眼感受',
       '人设氛围：把这副美瞳写成一种具体人物气质',
       '真实佩戴场景：拍照、约会、通勤或妆容搭配，任选一个具体场景',
-      '细节质感：只围绕用户明确给出的花纹、融瞳、显色或其他卖点',
+      '细节质感：只围绕用户给出的花纹、质感或其他卖点',
       '情绪共鸣：从“终于找到本命款”的口吻切入',
-      '反差感：素眼与上眼后的气质变化，但不得编造参数',
-      '朋友视角：像闺蜜看到上眼效果后的即时反应',
-      '收藏理由：总结它为什么值得反复戴，不添加新事实',
+      '反差感：素眼与上眼后的气质变化',
+      '朋友视角：像闺蜜看到上眼效果的即时反应',
+      '收藏理由：总结它为什么值得反复戴',
       '妆容适配：围绕用户给出的色系匹配妆容氛围',
       '短促爆点：用最强的一项已知卖点完成高密度表达'
     ];
-    if (facts.prices.length || facts.promotions.length) pool[4] = '购买钩子：只使用用户资料里的价格或促销信息制造紧迫感';
+    if (facts.prices.length || facts.promotions.length) pool[4] = '购买钩子：用资料里的价格或促销信息制造紧迫感';
     if (!facts.hasColor) {
       pool[0] = '第一眼氛围冲击：不提具体颜色，用气质和情绪描述上眼感受';
       pool[8] = '妆容氛围：只谈风格适配，不虚构具体色系';
     }
+    if (!facts.source) {
+      // 没有任何卖点资料时，角度不能要求「已知卖点」
+      pool[3] = '细节质感：围绕上眼的质感和氛围来写';
+      pool[9] = '短促爆点：用最抓人的一个上眼观感完成高密度表达';
+    }
+    return pool;
+  }
+
+  function angleFor(index, facts) {
+    var pool = angleList(facts);
+    return pool[index % pool.length];
+  }
+
+  function creativeAngles(n, facts, firstIndex, memes, memeOffset) {
     var out = [];
-    for (var i = 0; i < n; i++) out.push((i + 1) + '. ' + pool[i % pool.length]);
+    for (var i = 0; i < n; i++) {
+      var line = (i + 1) + '. ' + angleFor(firstIndex + i, facts);
+      // 打开热梗时给每条指定一个梗，按顺序轮着分。让模型照指定的融入，比让它自己挑可靠得多。
+      if (memes.length) line += '（这条必须融入的热梗：' + memes[(firstIndex + i + memeOffset) % memes.length].meme + '）';
+      out.push(line);
+    }
     return out.join('\n');
   }
 
-  function inputModeOf(pastText, keywordText) {
-    if (pastText && keywordText) return 'past_and_keywords';
-    if (pastText) return 'past_only';
-    if (keywordText) return 'keywords_only';
+  function inputModeOf(hasPast, hasMaterials) {
+    if (hasPast && hasMaterials) return 'past_and_keywords';
+    if (hasPast) return 'past_only';
+    if (hasMaterials) return 'keywords_only';
     return 'empty';
   }
 
-  function inputModeRule(mode) {
-    if (mode === 'past_only') {
-      return '本次是【仅过往文案模式】：用户没有填写产品关键词是正常且完整的输入。必须把过往文案当作本款产品的唯一资料来源，理解其中所有明确描述；颜色、数值参数、价格或促销若有则继承，没有也完全不影响生成。即使过往文案只有质感、花纹、氛围或上眼观感，也要据此直接创作；不得拒绝生成、不得要求补充关键词、不得输出说明或提问。';
-    }
-    if (mode === 'past_and_keywords') {
-      return '本次是【过往文案 + 关键词模式】：过往文案提供同款产品的基础事实，关键词提供本次新增或修正信息。两者冲突时以本次关键词为准；不冲突的信息可以合并使用。';
-    }
-    if (mode === 'keywords_only') {
-      return '本次是【仅关键词模式】：只以关键词为产品事实来源，直接完成创作，不得要求用户补充过往文案。';
-    }
-    return '本次是【无产品资料模式】：仍须按风格直接生成，只写氛围、人设、情绪和不涉及产品事实的赞美；不得拒绝生成或要求补充资料。';
-  }
-
-  // 从自演化词库加权抽样子集；evolve.js 缺失/异常时回退到原全量数组（不影响生成）
-  function pick(catKey, fallbackArr, k) {
+  function pick(catKey, fallback, limit, shuffleFallback) {
     if (window.EVOLVE && typeof window.EVOLVE.sample === 'function') {
-      try { var r = window.EVOLVE.sample(catKey, k); if (r && r.length) return r; } catch (e) {}
+      try {
+        var sampled = window.EVOLVE.sample(catKey, limit);
+        if (sampled && sampled.length) return sampled;
+      } catch (e) {}
     }
-    return fallbackArr || [];
-  }
-
-  function buildPrompt(opts) {
-    opts = opts || {};
-    var STYLES = window.STYLES || {};
-    var COMMON = window.COMMON || {};
-    var styleKey = opts.style || 'sakura_blue';
-    var s = STYLES[styleKey] || STYLES.sakura_blue || {};
-    var n = Math.max(1, Math.min(10, parseInt(opts.count, 10) || 1));
-    var pastText = opts.pastCopies && String(opts.pastCopies).trim() ? String(opts.pastCopies).trim() : '';
-    var keywordText = opts.keywords && String(opts.keywords).trim() ? String(opts.keywords).trim() : '';
-    var inputMode = inputModeOf(pastText, keywordText);
-    var facts = resolveProductFacts(pastText, keywordText);
-
-    var sys = [];
-    sys.push('# 角色');
-    sys.push(sanitizeReference(COMMON.role || '你是顶级小红书/电商美瞳种草文案写手。', facts));
-    sys.push('');
-    sys.push('# 目标');
-    sys.push('为指定美瞳产品写 ' + n + ' 条小红书种草文案，严格模仿下方风格档。');
-    sys.push(inputModeRule(inputMode));
-    sys.push('');
-    sys.push('# 结构与标点（所有风格通用）');
-    sys.push(sanitizeReference(COMMON.structureRule || '', facts));
-    sys.push(sanitizeReference(COMMON.punctuationRule || '', facts));
-    sys.push('');
-    sys.push('# 通用高频句式（全风格共用，自由穿插）');
-    sys.push(joinArr(sanitizeStrings(pick('common.sharedFormulas', COMMON.sharedFormulas, 10), facts)));
-    sys.push('通用网感词：' + joinArr(sanitizeStrings(pick('common.sharedVocab', COMMON.sharedVocab, 14), facts)));
-    sys.push('emoji 通则：' + sanitizeReference(COMMON.emojiRule || '', facts));
-    sys.push('通用谐音卖萌：' + homophonesBlock(pick('common.homophones', COMMON.homophones, 12)));
-    sys.push('');
-    sys.push('# 本次风格档：' + (s.label || styleKey));
-    sys.push('氛围定位：' + (s.vibe || ''));
-    sys.push('');
-    sys.push('## 该风格偏好句式（叠加在通用句式之上，拉开本风格差异）');
-    sys.push(formulasBlock(sanitizeFormulas(pick('style.' + styleKey + '.formulas', s.formulas, 8), facts)) || '（无）');
-    sys.push('');
-    sys.push('## 标志性口头禅/梗');
-    sys.push(joinArr(sanitizeStrings(pick('style.' + styleKey + '.signatures', s.signatures, 8), facts)));
-    sys.push('');
-    sys.push('## 安全词库（只提供本次真正可用的创作素材）');
-    var paletteSample = facts.hasColor ? filterByColor(pick('style.' + styleKey + '.palette', s.palette, 24), facts.colorSource, 8) : [];
-    sys.push('同色系氛围色词：' + (paletteSample.length ? joinArr(paletteSample) : '（本次不提供；不得自定具体颜色）'));
-    sys.push('人设/氛围（✅可自由发挥）：' + joinArr(pick('style.' + styleKey + '.persona', s.persona, 8)));
-    sys.push('夸张赞美（✅可自由发挥）：' + joinArr(pick('style.' + styleKey + '.praise', s.praise, 10)));
-    var emojiSample = facts.hasColor ? filterByColor(pick('style.' + styleKey + '.emojiCombos', s.emojiCombos, 14), facts.colorSource, 6) : [];
-    sys.push('emoji 配色：' + (emojiSample.length ? joinArr(emojiSample) : '使用与风格相符的中性情绪 emoji，不暗示具体产品颜色'));
-    sys.push('');
-    sys.push('## 标题参考模板（体会节奏与情绪，不要逐字套用）');
-    sys.push(joinArr(sanitizeStrings(pick('style.' + styleKey + '.titlePatterns', s.titlePatterns, 8), facts)));
-    sys.push('');
-    sys.push('# 该风格真实样例（仅作风格示范；严禁照抄样例里的具体产品名/价格/角色名/品牌名）');
-    // 优先走自演化词库的加权抽样（带 recency 防重复）；evolve.js 缺失时回退 Fisher-Yates 随机 6 条
-    var shotSample = null;
-    if (window.EVOLVE && typeof window.EVOLVE.sample === 'function') {
-      try { shotSample = window.EVOLVE.sample('style.' + styleKey + '.fewShots', 4); } catch (e) { shotSample = null; }
-    }
-    if (!shotSample || !shotSample.length) {
-      var shotPool = (s.fewShots || []).slice();
-      for (var si = shotPool.length - 1; si > 0; si--) {
-        var sj = Math.floor(Math.random() * (si + 1));
-        var sTmp = shotPool[si]; shotPool[si] = shotPool[sj]; shotPool[sj] = sTmp;
+    var pool = fallback || [];
+    if (shuffleFallback) {
+      pool = pool.slice();
+      for (var i = pool.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1));
+        var item = pool[i];
+        pool[i] = pool[j];
+        pool[j] = item;
       }
-      shotSample = shotPool.slice(0, Math.min(4, shotPool.length));
     }
-    sys.push(fewShotsBlock((shotSample || []).map(sanitizeFewShot)) || '（无）');
+    return pool.slice(0, limit);
+  }
+
+  function pickByColor(catKey, fallback, sampleSize, limit, colorSource) {
+    var matched = filterByColor(pick(catKey, fallback, sampleSize), colorSource, limit);
+    return matched.length ? matched : filterByColor(fallback, colorSource, limit);
+  }
+
+  function buildPrompt(opts, firstIndex) {
+    opts = opts || {};
+    var styles = window.STYLES || {};
+    var common = window.COMMON || {};
+    var styleKey = opts.style === 'daily' ? 'daily' : 'vivid';
+    var s = styles[styleKey] || styles.vivid || {};
+    var styleCat = 'style.' + styleKey + '.';
+    var n = Math.max(1, Math.min(10, parseInt(opts.count, 10) || 1));
+    var pastText = String(opts.pastCopies || '');
+    var keywordText = String(opts.keywords || '');
+    var fixedText = String(opts.fixedFacts || '');
+    var imageText = String(opts.imageElements || '');
+    var hasPast = !!pastText.trim();
+    var hasFixed = !!fixedText.trim();
+    var hasImage = !!imageText.trim();
+    var hasKeywords = !!keywordText.trim();
+    var inputMode = inputModeOf(hasPast, hasKeywords || hasFixed || hasImage);
+    var memes = (Array.isArray(opts.memes) ? opts.memes : []).filter(function (item) {
+      return item && typeof item.meme === 'string' && item.meme.trim();
+    });
+    // 每批从哪个梗开始分。不指定就随机，这样多次生成能把取到的梗轮着用完
+    var memeOffset = memes.length
+      ? (typeof opts.memeOffset === 'number' && isFinite(opts.memeOffset) ? Math.abs(Math.floor(opts.memeOffset)) : Math.floor(Math.random() * memes.length))
+      : 0;
+    var facts = extractProductFacts(pastText, keywordText, fixedText, imageText);
+
+    var sys = [
+      '# 角色',
+      common.role || '你是顶级小红书/电商美瞳种草文案写手。',
+      '',
+      '# 笔记结构',
+      common.structureRule || '',
+      '',
+      '# 标点与 emoji',
+      common.punctuationRule || '',
+      common.emojiRule || '',
+      '',
+      '# 通用句式与网感词',
+      '通用句式：' + joinArr(pick('common.sharedFormulas', common.sharedFormulas, 10)),
+      '通用网感词：' + joinArr(pick('common.sharedVocab', common.sharedVocab, 14)),
+      '通用谐音卖萌：' + homophonesBlock(pick('common.homophones', common.homophones, 12)),
+      '',
+      '# 本次风格档：' + (s.label || styleKey),
+      '氛围定位：' + (s.vibe || ''),
+      '',
+      '## 该风格偏好句式（叠加在通用句式之上，拉开本风格差异）',
+      formulasBlock(pick(styleCat + 'formulas', s.formulas, 8)) || '（无）',
+      '',
+      '## 该风格口头禅',
+      joinArr(pick(styleCat + 'signatures', s.signatures, 8)),
+      '',
+      '## 可用素材'
+    ];
+    if (facts.hasColor) {
+      var palette = pickByColor(styleCat + 'palette', s.palette, 24, 8, facts.colorSource);
+      sys.push('同色系氛围色词：' + joinArr(palette));
+    }
+    sys.push('人设/氛围：' + joinArr(pick(styleCat + 'persona', s.persona, 8)));
+    sys.push('夸张赞美：' + joinArr(pick(styleCat + 'praise', s.praise, 10)));
+    var emojis = facts.hasColor ? pickByColor(styleCat + 'emojiCombos', s.emojiCombos, 14, 6, facts.colorSource) : [];
+    sys.push('emoji 配色：' + (joinArr(emojis) || '使用与风格相符的中性情绪 emoji'));
     sys.push('');
-    sys.push('# 禁忌（重要）');
-    sys.push('- 严禁输出具体的二次元角色名（袁基/代号鸢/林克/雏田/小舞/温迪/ivan 等）、品牌或系列专有名（Serltyca/Ninamond/piggyoo/Jumicon/Isoralook 等）、仅出现过一次的生僻色名——这些只是风格方向参考，除非用户输入资料（关键词或过往文案）明确给出，否则不要写进文案。');
-    sys.push('- 严禁照抄样例；' + n + ' 条之间标题、角度、卖点必须互不相同。');
-    sys.push('- 【产品参数红线·最高优先级·违反即失败】文案里出现的任何【产品事实参数】都必须 100% 来自用户的关键词或过往文案，【用户没提到的，一个都不许自动生成/编造】。包括但不限于：① 产品真实色名/色号（必须与用户给定的产品色系一致；风格色盘里的色感词仅在【与用户给定色系相符】时可用于丰富表达，用户没给颜色时不得自定具体色名）② 直径（14.5mm）③ 价格（29r）④ 款式（定轴/非定轴）⑤ 高光（定位高光/不乱转）⑥ 抛型（半年抛/日抛）⑦ 着色 ⑧ 度数 ⑨ 任何可验证规格。宁可文案只剩氛围/情绪/赞美（阴湿/颓靡/显白/混血感/网感句式/emoji），也绝不杜撰。【样例里出现的具体产品参数 ≠ 你可以用；风格色盘的色感词仅在【与用户给定色系相符】时可用】。');
-    sys.push('- 卖点要落到产品的【实际特征】（来自用户输入），不要只空喊赞美；但绝不为"落到产品"而编造用户没给的参数。');
-    sys.push('- 该风格独有句式 + 人设/氛围/emoji 配色是拉开差异的关键，请主动用上；但【色系名必须与用户给定的产品色系相符】——风格色盘里的色感词只在【与用户色系一致】时用于丰富表达，用户没给颜色时不要自定具体色名。');
+    sys.push('## 标题参考模板（体会节奏和情绪，不要逐字套用）');
+    sys.push(joinArr(pick(styleCat + 'titlePatterns', s.titlePatterns, 8)));
+    sys.push('');
+    sys.push('# 该风格真实样例（体会语气和节奏；产品信息以本次资料为准，不要照抄样例里的具体描述）');
+    sys.push(fewShotsBlock(pick(styleCat + 'fewShots', s.fewShots, 6, true)) || '（无）');
+    sys.push('');
+    var hooks = selectHooks(facts, common.hooks);
+    if (hooks.length) {
+      sys.push('# 可用话术钩（资料里给了对应信息才用；照着这个味道写）');
+      hooks.forEach(function (hook) { sys.push('- ' + hook.say); });
+      sys.push('');
+    }
+    sys.push('# 写作要求');
+    sys.push('产品信息以本次资料为准：资料里有的（颜色、花纹、价格、促销、规格、效果）放心写、写足、放在显眼的位置；没给的颜色和参数不提，也不解释为什么没提。');
+    sys.push('语气笃定、敢夸，直接给成品；不写免责、提示核对、「以实物为准」这类话。');
+    sys.push('样例里的角色名、品牌名、系列名只是语气参考，文案里不要出现；' + n + ' 条之间标题、角度、卖点互不相同。');
+    if (!facts.hasColor && !facts.source) {
+      sys.push('这次的资料里没有颜色和花纹：写人设、氛围和上眼情绪，照样写得饱满；不替产品起色名、编花纹。');
+    }
+    if (facts.prices.length >= 2) {
+      sys.push('资料里有多个价格：按资料原样写（数量、单位、用途都照资料），不要自己组合套餐。');
+    }
+    if (hasPast || hasFixed) {
+      sys.push('信息以关键词为准；同款过往文案和固定卖点只补关键词没提到的部分。');
+    }
+    if (hasImage) {
+      sys.push('图中元素是看图得到的观感；和关键词冲突时以关键词为准。');
+    }
+    if (memes.length) sys.push('这次要融入热梗：每条文案都带上给它指定的那个梗。');
     sys.push('');
     sys.push('# 本次内容角度（每条只负责一个主角度，禁止换词复述）');
-    sys.push(creativeAngles(n, facts));
+    sys.push(creativeAngles(n, facts, firstIndex || 0, memes, memeOffset));
     sys.push('');
+    if (memes.length) {
+      sys.push('# 本次要融入的热梗（联网取到的最近热梗，只借语气，不是产品事实）');
+      memes.forEach(function (item) {
+        var meaning = (item.meaning || '').replace(/[。！？.!?]+$/, '');
+        sys.push('- ' + item.meme + '：' + meaning + '。用法示例：' + item.usage);
+      });
+      sys.push('每条文案必须带上「本次内容角度」里给它指定的那个梗：标题或正文里要出现这个梗的原词，自然融进语气里；想再带 1 个别的梗也可以，最多 2 个。');
+      sys.push('用法示例只用来体会这个梗怎么说话，不要原句照抄，要结合这款产品重写。');
+      sys.push('梗只借语气和氛围，不带来任何产品信息：不得借梗编造价格、促销、规格或功效，这些只写资料里有的；用法示例里的产品描述也不要照搬，产品信息仍然只以本次资料为准。');
+      sys.push('');
+    }
     sys.push('# 输出契约');
-    sys.push('直接以「# 」开头输出；每条 = 1 行标题 + 3～5 行以「> 」开头的正文；条间用单独一行「---」分隔；无前言、编号、解释或代码块。');
-    sys.push('标题短促有网感，并与本条指定角度一致。正文要有具体画面和自然口语，避免把词库机械堆叠。');
-    sys.push('产品卖点、参数、价格、促销均为【条件项】：用户输入资料明确表达过才可以写。机械抽取只辅助识别结构化字段，不能覆盖或否定过往文案中的定性描述。');
-    sys.push('参考素材中的方括号内容只是安全占位符，最终文案严禁输出任何占位符。');
+    sys.push(common.outputContract || '');
     sys.push('必须恰好输出 ' + n + ' 条，最后一条之后不要输出任何内容。');
 
-    var user = [];
-    user.push('# 本次输入模式');
-    user.push(inputModeRule(inputMode));
-    user.push('');
-    user.push('# 机械识别到的结构化信息（仅作辅助，不是完整清单）');
-    user.push(factsBlock(facts));
-    user.push('未列出的字段仅表示正则没有识别到固定格式，不代表用户没有提供产品描述，也不代表资料不足。');
-    user.push('过往文案和关键词里的明确描述都属于可用信息，包括花纹、质感、通透感、氛围、人设、上眼观感、妆容适配和使用场景；请理解原意后用于创作。');
-    user.push('不要在最终回答中复述识别结果、资料状态或缺失字段，直接输出文案。');
-    user.push('');
-    if (pastText) {
-      user.push('# 同款产品的过往文案（这是【同一款美瞳上一篇帖子】的文案）');
-      if (inputMode === 'past_and_keywords') {
-        user.push('用途：从中提取该产品的基础信息——颜色/色系名、直径、款式（是否定轴）、抛型、价格、促销、核心卖点。本次关键词中出现的同类字段会覆盖这里的旧值，其余信息继续沿用。');
-      } else {
-        user.push('用途：理解并继承文案中明确表达的产品内容，包括定性描述与核心卖点；颜色、直径、款式、抛型、价格或促销只有原文出现时才继承。原文没有数值参数是正常情况，不影响生成。');
-      }
-      user.push('注意：过往文案的【语气/标题/句式不要照抄】——语气由上方风格档决定，每篇都要有新角度、新表达；你只继承其中的【产品信息】，不是模仿它的写法。');
+    var user = ['# 本次产品资料'];
+    if (hasFixed) user.push('固定卖点（每款产品都成立）：' + fixedText);
+    if (hasKeywords) user.push('关键词：' + keywordText);
+    if (hasImage) user.push('图中元素：' + imageText);
+    if (hasPast) {
+      user.push('');
+      user.push('# 同款产品的过往文案（同一款美瞳上一篇帖子的文案）');
+      user.push('用途：理解并继承文案中明确表达的产品内容；只继承产品信息，语气、标题、句式不要照抄，语气由上方风格档决定。');
       user.push('<past_copy_data>');
-      user.push(pastText);
+      user.push(facts.pastForPrompt);
       user.push('</past_copy_data>');
-      user.push('');
     }
-    if (keywordText) {
-      user.push('# 本次产品关键词（特征/颜色/直径/价格/促销钩子等）');
-      if (inputMode === 'past_and_keywords') user.push('关键词是本次最新补充：若与过往文案冲突，以这里为准；其余产品事实继续沿用过往文案。');
-      user.push('<keyword_data>');
-      user.push(keywordText);
-      user.push('</keyword_data>');
-      user.push('');
+    if (inputMode === 'past_and_keywords') {
+      user.push('综合过往文案与本次资料，按所选风格生成 ' + n + ' 条文案；冲突信息以关键词为准。');
     } else if (inputMode === 'past_only') {
-      user.push('# 关键词状态');
-      user.push('本次未填写关键词；这不影响生成。请完整使用上方过往文案中的产品事实和卖点。');
-      user.push('');
-    }
-    user.push('# 任务');
-    if (inputMode === 'past_only') {
-      user.push('仅根据上方同款过往文案提取产品信息，按所选风格重新创作 ' + n + ' 条文案。必须直接生成，不得因为关键词为空而拒绝、解释或提问。');
-    } else if (inputMode === 'past_and_keywords') {
-      user.push('综合过往文案与本次关键词，按所选风格生成 ' + n + ' 条文案；冲突信息以关键词为准。');
-      user.push('凡是关键词已经提供的字段，只能使用关键词里的最新值，不得再使用过往文案中的同类旧值。');
-    } else {
+      user.push('根据上方同款过往文案提取产品信息，按所选风格重新创作 ' + n + ' 条文案。');
+    } else if (inputMode === 'keywords_only') {
       user.push('按上述风格档生成 ' + n + ' 条文案。');
+    } else {
+      user.push('这次资料比较少：重点写人设、氛围和上眼情绪，按所选风格直接生成 ' + n + ' 条文案。');
     }
-    user.push('每条标题、角度和卖点互不重复。');
-    user.push('【最后强调·最重要】只允许写用户在上面【明确提到】的产品参数；用户没提到的（价格/直径/定轴/高光/抛型/色系名/度数/着色……任何一个）都【不许自动生成】。拿不准有没有的，就不写。直接输出，第 1 条以 # 开头。');
 
     return {
       messages: [
@@ -341,15 +414,142 @@
       ],
       facts: facts,
       count: n,
-      inputMode: inputMode
+      inputMode: inputMode,
+      memeOffset: memeOffset
     };
+  }
+
+  function buildRegenerateMessages(opts) {
+    var index = opts.index || 0;
+    var memes = Array.isArray(opts.memes) ? opts.memes : [];
+    // 「换一条」时换一个梗：跳过被替换那条和其余几条文案里已经出现过的梗，全都用过才重复
+    var taken = [(opts.others || []), opts.replaced ? [opts.replaced] : []].map(function (list) {
+      return list.map(function (copy) {
+        return typeof copy === 'string' ? copy : [copy.title].concat(copy.lines || []).join('\n');
+      }).join('\n');
+    }).join('\n');
+    var memeOffset = 0;
+    while (memeOffset < memes.length && memes[memeOffset] && taken.indexOf(memes[(index + memeOffset) % memes.length].meme) !== -1) memeOffset++;
+    var built = buildPrompt({
+      style: opts.style,
+      pastCopies: opts.pastCopies,
+      keywords: opts.keywords,
+      fixedFacts: opts.fixedFacts,
+      imageElements: opts.imageElements,
+      memes: opts.memes,
+      memeOffset: memeOffset,
+      count: 1
+    }, index);
+    var request = [
+      '# 替换要求',
+      '这是在替换第 ' + (index + 1) + ' 条文案，其余条目不动。',
+      '主角度保持为：' + angleFor(index, built.facts) + '（换一种切入和措辞，不要换角度）',
+      '被替换的原标题：' + stripUnauthorized(opts.replaced.title, built.facts).trim() + '（新标题必须明显不同）',
+      memes.length ? '这条融入的热梗换成：' + memes[(index + memeOffset) % memes.length].meme + '，不要再用来替换那条用过的梗。' : '',
+      '其余已生成的标题（标题、角度、卖点都不要与它们重复）：'
+    ];
+    (opts.others || []).forEach(function (copy) {
+      var title = stripUnauthorized(typeof copy === 'string' ? copy : copy.title, built.facts);
+      if (title.trim()) request.push('- ' + title);
+    });
+    built.messages[1].content += '\n\n' + request.join('\n');
+    return { messages: built.messages, facts: built.facts, count: 1 };
+  }
+
+  function buildImageAnalysisMessages(dataUrls, styleKey) {
+    var style = (window.STYLES || {})[styleKey];
+    var lines = [
+      '看这几张美瞳图（可能是镜片特写、上眼效果或商品图），输出一个 JSON 对象：',
+      '{"colorWords":["具体色感词，最多 5 个，如 紫贝壳、虹彩粉、烟灰紫"],"pattern":["花纹与工艺，最多 4 个，如 细黑锁边、内圈虹彩光环、贝母细闪"],"light":["光泽质感，最多 3 个，如 玻璃珠水光、星光碎闪"],"vibe":["上眼氛围，最多 5 个，如 仙气、混血感、清冷、甜酷"],"summary":"一句话描述上眼观感"}',
+      '要求：只写图里看得出来的；用词具体、有画面感，不要「好看」「漂亮」这类空词；不要输出任何参数（直径、抛型、价格、度数、是否定轴），图上印着这些字也不要写；不要品牌名、系列名、角色名；不要舒适度、材质、厚薄这类看不出来的说法。'
+    ];
+    if (style && style.palette) {
+      lines.push('候选色感词（从中挑出和图片贴的放进 colorWords，也可以补充图里看得出来但候选里没有的色感词）：' + joinArr(style.palette));
+    }
+    var content = [{ type: 'text', text: lines.join('\n') }];
+    (dataUrls || []).forEach(function (url) {
+      content.push({ type: 'image_url', image_url: { url: url } });
+    });
+    return [
+      { role: 'system', content: '你是小红书美瞳种草文案的选词编辑。看用户上传的美瞳图，提取能直接用于文案的视觉元素。只输出一个 JSON 对象，不要解释、不要代码块标记。' },
+      { role: 'user', content: content }
+    ];
+  }
+
+  function parseImageElements(raw) {
+    var text = String(raw || '');
+    var start = text.indexOf('{');
+    var end = text.lastIndexOf('}');
+    if (start === -1 || end <= start) return [];
+    var data;
+    try { data = JSON.parse(text.slice(start, end + 1)); } catch (e) { return []; }
+
+    var result = [];
+    var seen = Object.create(null);
+    ['colorWords', 'pattern', 'light', 'vibe'].forEach(function (field) {
+      if (!Array.isArray(data[field])) return;
+      data[field].some(function (value) {
+        if (result.length >= 16) return true;
+        if (typeof value !== 'string') return false;
+        var word = value.trim();
+        if (!word || Array.from(word).length > 12 || seen[word] || hasFactToken(word) || IMAGE_BLOCK.test(word)) return false;
+        result.push(word);
+        seen[word] = true;
+        return false;
+      });
+    });
+    return result;
+  }
+
+  function buildMemeFetchMessages() {
+    return [
+      { role: 'system', content: '你是小红书网络热梗编辑。只输出一个 JSON 数组，不要任何解释、前言或代码块标记。' },
+      { role: 'user', content: '请联网搜索最近 30 天内小红书、微博、抖音上正在流行或仍在上升期的网络热梗、口头禅、感叹语（美妆、穿搭、二次元圈层优先），已经过气的不要。输出 12 条，JSON 数组，每条形如 {"meme":"不超过8个字的梗","meaning":"一句话含义","usage":"用在一条美瞳种草文案里的自然用法示例（一句话）"}。要求：usage 里不得出现任何产品参数、价格、品牌名、医疗或功效说法；不要低俗、擦边、政治、辱骂类内容。' }
+    ];
+  }
+
+  var HIGH_RISK_MEME = /治疗|疗效|治愈|矫正|恢复视力|护眼|最好|最强|最大|最低|最便宜|全网最低|第一名|第一品牌|国家级|世界级|顶级|领导|政府|国家|政党|军队|毒品|赌博|色情|约炮|裸照|性爱|操你|妈的|傻逼|婊|贱人|死全家|自杀|自残/;
+
+  function containsProductParam(text) {
+    // 保留事实表未覆盖的参数关键词。
+    return /着色|度数|基弧/.test(text) || hasFactToken(text);
+  }
+
+  function parseMemes(raw) {
+    var text = String(raw || '');
+    var start = text.indexOf('[');
+    var end = text.lastIndexOf(']');
+    if (start === -1 || end <= start) return [];
+    var items;
+    try { items = JSON.parse(text.slice(start, end + 1)); } catch (e) { return []; }
+    if (!Array.isArray(items)) return [];
+
+    var seen = Object.create(null);
+    var result = [];
+    for (var i = 0; i < items.length && result.length < 12; i++) {
+      var item = items[i];
+      if (!item || typeof item.meme !== 'string') continue;
+      var meme = item.meme.trim();
+      if (!meme || meme.length > 12 || seen[meme]) continue;
+      var meaning = typeof item.meaning === 'string' ? item.meaning.trim() : '';
+      var usage = typeof item.usage === 'string' ? item.usage.trim() : '';
+      if (HIGH_RISK_MEME.test(meme + '\n' + meaning + '\n' + usage) ||
+          [meme, meaning, usage].some(containsProductParam)) continue;
+      seen[meme] = true;
+      result.push({ meme: meme, meaning: meaning, usage: usage });
+    }
+    return result;
   }
 
   function parseCopies(text) {
     if (!text) return [];
     text = String(text).replace(/^```[\w]*\n?/, '').replace(/\n?```$/, '').trim();
-    // 同时兼容标准 --- 分隔和模型漏写分隔符、直接连续输出多个 # 标题的情况。
-    var blocks = text.split(/\n\s*-{3,}\s*\n|\n(?=#+\s+)/);
+    var separator = /(?:-{3,}|\*{3,}|_{3,})/.source;
+    var dividerLine = new RegExp('^' + separator + '$');
+    var trailingDividers = new RegExp('(?:^|\\n)(?:\\s*' + separator + '[^\\S\\n]*(?:\\n|$))+$');
+    text = text.replace(trailingDividers, '').trim();
+    // 兼容 Markdown 分隔线和模型漏写分隔符、连续输出多个 # 标题的情况。
+    var blocks = text.split(new RegExp('\\n\\s*' + separator + '\\s*\\n|\\n(?=#+\\s+)'));
     var results = [];
     blocks.forEach(function (raw) {
       raw = raw.trim();
@@ -359,6 +559,7 @@
       var title = '';
       var quoteLines = [];
       lines.forEach(function (l) {
+        if (dividerLine.test(l)) return;
         if (!title && /^#+\s*/.test(l)) {
           title = l.replace(/^#+\s*/, '').trim();
         } else if (l.charAt(0) === '>') {
@@ -376,11 +577,9 @@
     return results;
   }
 
-  function normalizeFact(s) { return String(s || '').toLowerCase().replace(/\s+/g, ''); }
-  function unauthorized(found, source) {
-    var src = normalizeFact(source), bad = [];
-    found.forEach(function (x) { if (src.indexOf(normalizeFact(x)) === -1) bad.push(x); });
-    return uniq(bad);
+  function normalizeFact(s) { return String(s || '').toLowerCase().replace(/\s+/g, '').replace(/🈚️?/g, '无'); }
+  function unauthorized(found, categoryKey, facts) {
+    return found.filter(function (token) { return !isAuthorized(token, categoryKey, facts); });
   }
 
   function validateCopies(copies, facts, expectedCount) {
@@ -391,13 +590,13 @@
       var text = [c.title].concat(c.lines || []).join('\n');
       if (!c.title || c.title === '(无标题)') issues.push('第 ' + (i + 1) + ' 条缺少标题');
       if (!c.lines || c.lines.length < 3 || c.lines.length > 5) issues.push('第 ' + (i + 1) + ' 条正文必须为 3～5 行');
-      var badPrice = unauthorized(matches(text, /(?:💰\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*(?:r\b|元|块|💰|十片|[片盒]装))/gi), facts.source);
-      var badDiameter = unauthorized(matches(text, /\d+(?:\.\d+)?\s*mm/gi), facts.source);
-      var badCycle = unauthorized(matches(text, /(?:日抛|月抛|季抛|半年抛|年抛)/g), facts.source);
-      var badAxis = unauthorized(matches(text, /(?:非定轴|定轴|定位高光|不乱转)/g), facts.source);
-      var badDegree = unauthorized(matches(text, /(?:平光|无度数|有度数|(?:近视|度数)[:：]?\s*\d+\s*度?)/g), facts.source);
-      var badPromo = unauthorized(matches(text, /(?:清仓|最后一批|最后现货|售空不补|绝版|停产|退市|手慢(?:无|🈚️)|限时|现货|缺货|下架)/g), facts.source);
-      var badClaim = unauthorized(matches(text, /(?:深瞳(?:也能)?显色|浅瞳(?:也能)?显色|显白|融瞳|放大(?:双眼|感)|小直径|大直径|舒适|不磨眼|不滑片|原相机|原图直出|无滤镜|Live实况|实拍)/gi), facts.source);
+      var badPrice = unauthorized(matches(text, FACT_PATTERNS.prices), 'prices', facts);
+      var badDiameter = unauthorized(matches(text, FACT_PATTERNS.diameters), 'diameters', facts);
+      var badCycle = unauthorized(matches(text, FACT_PATTERNS.cycles), 'cycles', facts);
+      var badAxis = unauthorized(matches(text, FACT_PATTERNS.axis), 'axis', facts);
+      var badDegree = unauthorized(matches(text, FACT_PATTERNS.degrees), 'degrees', facts);
+      var badPromo = unauthorized(matches(text, FACT_PATTERNS.promotions), 'promotions', facts);
+      var badClaim = unauthorized(matches(text, FACT_PATTERNS.claims), 'claims', facts);
       if (badPrice.length) issues.push('第 ' + (i + 1) + ' 条出现未授权价格：' + badPrice.join('、'));
       if (badDiameter.length) issues.push('第 ' + (i + 1) + ' 条出现未授权直径：' + badDiameter.join('、'));
       if (badCycle.length) issues.push('第 ' + (i + 1) + ' 条出现未授权抛型：' + badCycle.join('、'));
@@ -405,7 +604,7 @@
       if (badDegree.length) issues.push('第 ' + (i + 1) + ' 条出现未授权度数：' + badDegree.join('、'));
       if (badPromo.length) issues.push('第 ' + (i + 1) + ' 条出现未授权促销信息：' + badPromo.join('、'));
       if (badClaim.length) issues.push('第 ' + (i + 1) + ' 条出现未授权效果声明：' + badClaim.join('、'));
-      if (/\[[^\]]+\]|【用户已给[^】]+】/.test(text)) issues.push('第 ' + (i + 1) + ' 条错误输出了参考占位符');
+      if (/\[[^\]]+\]|【用户\u5df2给[^】]+】/.test(text)) issues.push('第 ' + (i + 1) + ' 条错误输出了参考占位符');
     });
     var seenTitles = {};
     copies.forEach(function (c, i) {
@@ -420,7 +619,7 @@
     var out = { format: [], safety: [], quality: [] };
     (issues || []).forEach(function (issue) {
       if (/应输出|缺少标题|正文必须为/.test(issue)) out.format.push(issue);
-      else if (/未授权|占位符/.test(issue)) out.safety.push(issue);
+      else if (/未授权|占位\u7b26/.test(issue)) out.safety.push(issue);
       else out.quality.push(issue);
     });
     return out;
@@ -473,9 +672,18 @@
   }
 
   window.PromptEngine = {
+    FACT_PATTERNS: FACT_PATTERNS,
+    hasFactToken: hasFactToken,
     buildPrompt: buildPrompt,
+    buildRegenerateMessages: buildRegenerateMessages,
+    buildImageAnalysisMessages: buildImageAnalysisMessages,
+    parseImageElements: parseImageElements,
+    buildMemeFetchMessages: buildMemeFetchMessages,
+    parseMemes: parseMemes,
     parseCopies: parseCopies,
     extractProductFacts: extractProductFacts,
+    selectHooks: selectHooks,
+    stripUnauthorized: stripUnauthorized,
     validateCopies: validateCopies,
     classifyIssues: classifyIssues,
     buildFormatRepairMessages: buildFormatRepairMessages,

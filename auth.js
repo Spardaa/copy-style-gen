@@ -11,7 +11,7 @@
   var mask = document.getElementById('authMask');
   var app = document.getElementById('appWrap');
   var titleEl = document.getElementById('pageTitle');
-  var REAL_TITLE = '美瞳种草文案生成器';
+  var REAL_TITLE = 'Ssorcon 美瞳种草文案生成器';
 
   function showApp() {
     if (mask) mask.style.display = 'none';
