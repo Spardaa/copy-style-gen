@@ -81,29 +81,30 @@
   --num-track: 0.02em;
 }
 
-/* ---------- 日常风格 · 轻奢：象牙白 + 浓咖，衬线字、发丝线、平而克制的面 ---------- */
+/* ---------- 日常风格 · 蓝调轻奢：瓷白 + 墨蓝 + 天蓝，取自蓝色 logo 的配色；衬线字、发丝线、平而克制的面 ---------- */
 :root[data-theme="luxe"] {
   --font-display: "Didot", "Bodoni 72", "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", Georgia, "SimSun", serif;
-  --bg: #F4EEE5;
+  --bg: #F3F8FC;
   --bg-image: none;
   --bg-size: auto;
-  --surface: #FFFDF9;
-  --surface-2: #F3ECE1;
-  --surface-3: #EAE0D1;
-  --fg: #2A2019;
-  --muted: #6F5F51;
-  --border: #E4D9C9;
-  --border-strong: #957F62;
-  --accent: #4A3222;
-  --accent-hover: #35241A;
-  --accent-deep: #35241A;
-  --accent-ink: #FBF6EE;
-  --gold: #9A7B4F;
-  --gold-text: #7E6238;
-  --shadow-card: 0 1px 0 rgba(60, 42, 28, 0.04), 0 14px 40px rgba(60, 42, 28, 0.07);
+  --surface: #FFFFFF;
+  --surface-2: #EAF3FA;
+  --surface-3: #D9EAF6;
+  --fg: #16222E;
+  --muted: #566A7E;
+  --border: #D3E2EE;
+  --border-strong: #5C8DB0;
+  --accent: #1E6E95;
+  --accent-hover: #185A7A;
+  --accent-deep: #123F56;
+  --accent-ink: #FFFFFF;
+  /* 点睛色：日常风格用它画细线和编号（显色风格没有这两项） */
+  --line-accent: #46BCE6;
+  --line-accent-text: #17678C;
+  --shadow-card: 0 1px 0 rgba(22, 48, 70, 0.05), 0 14px 40px rgba(22, 48, 70, 0.09);
   --shadow-cta: none;
-  --shadow-drawer: -24px 0 48px rgba(60, 42, 28, 0.1);
-  --topbar-rule: 0 4px 0 -3px var(--gold);
+  --shadow-drawer: -24px 0 48px rgba(22, 48, 70, 0.14);
+  --topbar-rule: 0 4px 0 -3px var(--line-accent);
   --r-card: 10px;
   --r-ctrl: 6px;
   --r-pill: 6px;
@@ -112,12 +113,12 @@
   --card-fill: transparent;
   --card-border: var(--border);
   --card-shadow: none;
-  --line-marker: var(--gold);
+  --line-marker: var(--line-accent);
   --num-bg: transparent;
-  --num-fg: var(--gold-text);
+  --num-fg: var(--line-accent-text);
   --num-track: 0.08em;
   --seg-active-bg: transparent;
-  --seg-active-fg: #2A2019;
+  --seg-active-fg: #16222E;
   --seg-active-shadow: none;
 }
 
@@ -157,7 +158,7 @@ svg { display: block; flex: none; }
 .masthead { max-width: var(--w-page); margin: 0 auto; padding: 20px var(--pad-page) 18px; border-bottom: var(--bw) solid var(--border); box-shadow: var(--topbar-rule); transition: border-color var(--t-theme) var(--ease-out), box-shadow var(--t-theme) var(--ease-out); }
 .masthead-inner { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px 28px; }
 .brand { display: flex; align-items: center; gap: 14px; margin: 0; }
-.brand-logo { display: block; width: 144px; height: auto; }
+.brand-logo { display: block; width: 144px; height: 95px; object-fit: contain; }
 .brand-sub {
   font-size: var(--fs-small); font-weight: 400; line-height: 1.5; letter-spacing: 0.01em; color: var(--muted);
   padding-left: 14px; border-left: var(--bw) solid var(--border);
@@ -227,13 +228,13 @@ svg { display: block; flex: none; }
 :root[data-theme="luxe"] .seg-body { min-height: 96px; padding: 20px 28px 26px; gap: 16px; }
 :root[data-theme="luxe"] .seg-item.is-active .seg-body { color: var(--fg); }
 :root[data-theme="luxe"] .seg-icon { width: 22px; height: 22px; }
-:root[data-theme="luxe"] .seg-item.is-active .seg-icon { color: var(--gold-text); }
-:root[data-theme="luxe"] .seg-item.is-active .seg-body::after { content: ""; position: absolute; left: 28px; right: 28px; bottom: 14px; height: 1px; background: var(--gold); }
+:root[data-theme="luxe"] .seg-item.is-active .seg-icon { color: var(--line-accent-text); }
+:root[data-theme="luxe"] .seg-item.is-active .seg-body::after { content: ""; position: absolute; left: 28px; right: 28px; bottom: 14px; height: 1px; background: var(--line-accent); }
 
 /* ============================================================
    工作台：左边放素材，右边出文案
    ============================================================ */
-/* 7:9 —— 左栏要放得下「热梗开关 + 生成按钮」同行（至少 415px 内容宽），再多留约 20px 余量 */
+/* 7:9 —— 左栏要放得下「两个开关 + 生成按钮」同行（至少 428px 内容宽），再多留约 20px 余量 */
 .columns { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 9fr); gap: var(--gap-col); margin-top: var(--gap-col); align-items: start; }
 .panel {
   padding: var(--pad-panel); background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--r-card); box-shadow: var(--shadow-card);
@@ -332,16 +333,22 @@ textarea.control { resize: vertical; min-height: 72px; }
 .switch input:checked + .switch-track .switch-knob { transform: translateX(16px); background: var(--surface); }
 .switch-label { display: inline-flex; align-items: center; gap: 8px; }
 .switch-label .icon { width: 16px; height: 16px; }
-.meme-head .icon-btn { width: 36px; height: 36px; margin-left: auto; }
+/* 「重新联网获取热梗」放在热梗提示行的右端：只在开了热梗时才有意义 */
+.meme-hint { position: relative; padding-right: 38px; }
+.meme-hint .icon-btn { position: absolute; top: -5px; right: 0; width: 28px; height: 28px; }
+/* 两个开关（融入热梗、实用场景）是生成动作的修饰项，并排放在生成按钮左边；内容区撑到 36px，框和生成按钮等高 */
+.meme-head { gap: 10px 12px; min-height: 36px; }
 /* 联网状态放在提示行首；提示和热梗标签通栏排在「开关 + 生成按钮」下面，不挤在开关框里 */
 .meme-meta { display: block; font-weight: 600; color: var(--fg); }
 .meme-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.action-row > .meme-hint, .action-row > .meme-chips { flex: 0 0 100%; }
+.action-row > .meme-hint, .action-row > .meme-chips, .action-row > .scene-hint { flex: 0 0 100%; }
+.action-row > .scene-hint { display: none; margin: 0; }
+.action-row.is-scene > .scene-hint { display: block; }
 .action-row > .meme-hint { margin: 0; }
 /* 开关关闭时提示与标签收起（is-off / is-hiding 挂在 .action-row 上） */
 .action-row.is-off > .meme-hint, .action-row.is-off > .meme-chips { display: none; }
 /* 开关打开时淡入；关闭时先淡出再收起（见脚本里的 is-hiding） */
-.meme-chips, .meme-hint { animation: fade var(--t-state) var(--ease-out) both; }
+.meme-chips, .meme-hint, .scene-hint { animation: fade var(--t-state) var(--ease-out) both; }
 .action-row.is-hiding > .meme-hint, .action-row.is-hiding > .meme-chips { opacity: 0; transition: opacity var(--t-state) var(--ease-out); }
 .chip {
   display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 6px 0 12px;
@@ -371,10 +378,10 @@ textarea.control { resize: vertical; min-height: 72px; }
 .cta::before { content: ""; position: absolute; z-index: -1; left: 14px; right: 14px; top: 6px; height: 14px; border-radius: 999px; background: linear-gradient(rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0)); pointer-events: none; }
 :root[data-theme="luxe"] .cta::before { display: none; }
 :root[data-theme="luxe"] .cta:active { transform: translateY(1px); box-shadow: none; }
-/* 热梗开关与生成按钮同行：开关是生成动作的修饰项，并排省出一行，生成按钮留在首屏；放不下时自动折成上下两行 */
+/* 开关与生成按钮同行，生成按钮留在首屏；放不下时自动折成上下两行 */
 .action-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; margin-top: 20px; }
-.action-row .meme { flex: 1 1 232px; margin-top: 0; padding: 10px 14px; }
-.action-row .cta { flex: 1 1 188px; width: auto; min-width: 188px; margin-top: 0; padding: 0 18px; }
+.action-row .meme { flex: 1 1 256px; margin-top: 0; padding: 10px 12px; }
+.action-row .cta { flex: 1 1 160px; width: auto; min-width: 160px; margin-top: 0; padding: 0 12px; }
 
 /* ============================================================
    生成结果
@@ -473,7 +480,7 @@ textarea.control { resize: vertical; min-height: 72px; }
 .tab[aria-selected="true"]::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; background: var(--accent); }
 .drawer-body { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 24px 32px; }
 .pane > :first-child { margin-top: 0; }
-.pane-logo { display: block; width: 168px; height: auto; margin-bottom: 18px; }
+.pane-logo { display: block; width: 168px; height: 111px; object-fit: contain; margin-bottom: 18px; }
 .pane-note { margin-top: 16px; max-width: 62ch; font-size: var(--fs-small); line-height: 1.6; letter-spacing: 0.01em; color: var(--muted); }
 .pane-note strong { font-weight: 600; color: var(--fg); }
 .pane-kv { margin-top: 12px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px; font-size: var(--fs-small); line-height: 1.5; letter-spacing: 0.01em; }
@@ -517,7 +524,11 @@ textarea.control { resize: vertical; min-height: 72px; }
   background-color: var(--bg); background-image: var(--bg-image); background-size: var(--bg-size);
 }
 .auth-box { width: 100%; max-width: 340px; padding: 32px 28px 24px; text-align: center; background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--r-card); box-shadow: var(--shadow-card); }
-.auth-logo { display: block; width: 240px; height: auto; margin: 0 auto 16px; }
+.auth-logo { display: block; width: 240px; height: 158px; object-fit: contain; margin: 0 auto 16px; }
+/* 标志随主题切换：显色风格用粉色标志，日常风格用蓝色标志。两份都常驻页面，切换时不用等图片加载 */
+.logo-blue { display: none; }
+:root[data-theme="luxe"] .logo-pink { display: none; }
+:root[data-theme="luxe"] .logo-blue { display: block; }
 .auth-sub { margin-top: 4px; font-size: var(--fs-small); line-height: 1.5; letter-spacing: 0.01em; color: var(--muted); }
 .auth-box .control { margin-top: 20px; text-align: center; }
 .auth-box .cta { margin-top: 12px; height: 48px; }
@@ -540,7 +551,7 @@ textarea.control { resize: vertical; min-height: 72px; }
   :root { --pad-page: 16px; --pad-panel: 18px; }
   .masthead { padding-top: 16px; }
   .brand { gap: 10px; }
-  .brand-logo { width: 112px; }
+  .brand-logo { width: 112px; height: 74px; }
   /* 窄屏下产品名副标题只留给读屏：logo 旁边放不下 */
   .brand-sub { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
   .api-pill { max-width: none; }
@@ -562,6 +573,11 @@ textarea.control { resize: vertical; min-height: 72px; }
 /* ============================================================
    动效降级：减少动效时去掉位移与旋转，只保留淡入
    ============================================================ */
+/* ---- 切换风格：新主题从点中的那个风格按钮圆形铺开盖过旧主题（动画在脚本里）；不支持或系统要求减弱动效时直接切换 ---- */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-old(root) { z-index: 1; }
+::view-transition-new(root) { z-index: 10; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
   .drawer-card { animation-name: fade; }
@@ -572,7 +588,8 @@ textarea.control { resize: vertical; min-height: 72px; }
 <!-- 密码门：登录前显示（原型里默认隐藏，便于直接看主界面） -->
 <div id="authMask" class="auth-mask" hidden>
   <div class="auth-box">
-    <img class="auth-logo" src="ssorcon-logo.png" alt="Ssorcon" width="835" height="550">
+    <img class="auth-logo logo-pink" src="ssorcon-logo.png" alt="Ssorcon" width="835" height="550">
+    <img class="auth-logo logo-blue" src="ssorcon-logo-blue.png" alt="Ssorcon" width="622" height="420">
     <p class="auth-sub">美瞳种草文案生成器</p>
     <label class="sr-only" for="authPwd">访问密码</label>
     <input id="authPwd" class="control" type="password" placeholder="访问密码" autocomplete="off">
@@ -585,7 +602,8 @@ textarea.control { resize: vertical; min-height: 72px; }
   <header class="masthead">
     <div class="masthead-inner">
       <h1 class="brand">
-        <img class="brand-logo" src="ssorcon-logo.png" alt="Ssorcon" width="835" height="550">
+        <img class="brand-logo logo-pink" src="ssorcon-logo.png" alt="Ssorcon" width="835" height="550">
+        <img class="brand-logo logo-blue" src="ssorcon-logo-blue.png" alt="Ssorcon" width="622" height="420">
         <span class="brand-sub">美瞳种草文案生成器</span>
       </h1>
       <!-- 风格切换：选谁，整页就换成谁的气质 -->
@@ -689,20 +707,19 @@ textarea.control { resize: vertical; min-height: 72px; }
           </div>
         </div>
 
-        <div class="action-row" id="actionRow">
+        <div class="action-row is-scene" id="actionRow">
           <div class="meme" id="memeBox">
             <div class="meme-head">
               <label class="switch" for="memeToggle">
                 <input type="checkbox" id="memeToggle" aria-describedby="memeHint" checked>
                 <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
-                <span class="switch-label">
-                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
-                  融入热梗
-                </span>
+                <span class="switch-label">融入热梗</span>
               </label>
-              <button type="button" class="icon-btn" id="memeRefresh" aria-label="重新联网获取热梗" title="重新联网获取热梗">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
-              </button>
+              <label class="switch" for="sceneToggle">
+                <input type="checkbox" id="sceneToggle" aria-describedby="sceneHint">
+                <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+                <span class="switch-label">实用场景</span>
+              </label>
             </div>
           </div>
 
@@ -711,8 +728,14 @@ textarea.control { resize: vertical; min-height: 72px; }
             <span id="genBtnLabel">生成 5 条文案</span>
           </button>
 
-          <p class="field-help meme-hint" id="memeHint"><span class="meme-meta" id="memeMeta">示例热梗。</span>每条文案都会带上一个梗，各条尽量不重复；不想要的点一下移除。</p>
+          <p class="field-help meme-hint" id="memeHint"><span class="meme-meta" id="memeMeta">示例热梗。</span>每条文案都会带上一个梗，各条尽量不重复；不想要的点一下移除。
+            <button type="button" class="icon-btn" id="memeRefresh" aria-label="重新联网获取热梗" title="重新联网获取热梗">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+            </button>
+          </p>
           <div class="meme-chips" id="memeChips"></div>
+          <p class="field-help scene-hint" id="sceneHint">每条文案从一个真实的戴用场景切入，写它在这个场景里的用处。</p>
+        </div>
         </div>
       </section>
 
@@ -830,7 +853,8 @@ textarea.control { resize: vertical; min-height: 72px; }
       </div>
 
       <div class="pane" id="pane-about" role="tabpanel" aria-labelledby="tab-about" hidden>
-        <img class="pane-logo" src="ssorcon-logo.png" alt="Ssorcon" width="835" height="550">
+        <img class="pane-logo logo-pink" src="ssorcon-logo.png" alt="Ssorcon" width="835" height="550">
+        <img class="pane-logo logo-blue" src="ssorcon-logo-blue.png" alt="Ssorcon" width="622" height="420">
         <p class="pane-note"><strong>Ssorcon 文案工坊</strong>把两套风格档（句式、口头禅、色感词、人设和真实样例）与你的产品资料拼成提示词，交给 OpenAI 兼容接口生成小红书种草文案。</p>
         <dl class="pane-kv">
           <dt>显色风格</dt><dd>幻彩流，仙气与鬼感两个方向，适合 cosplay 与高显色款。</dd>
@@ -841,6 +865,7 @@ textarea.control { resize: vertical; min-height: 72px; }
         <p class="pane-note"><strong>看图取元素：</strong>上传美瞳图后，由「看图模型」提取色感、花纹、光泽和氛围元素，填进「图中元素」供你修改，再并入产品资料。图片只用于当次识图，发给所填接口的看图模型，不保存。</p>
         <p class="pane-note"><strong>词库自演化：</strong>复制过的词句权重上升，点「少来点」的下降；每次生成后会异步扩充一轮候选词，被复制的新词会自动转正。</p>
         <p class="pane-note"><strong>热梗联网：</strong>打开「融入热梗」后，生成前会通过 DeepSeek 联网搜一轮最近的热梗（多一次模型请求，结果缓存 24 小时）；每条文案都会带上一个梗（标题或正文里出现梗的原词），各条尽量不重复。梗只借语气，不带任何产品信息。</p>
+        <p class="pane-note"><strong>实用场景：</strong>打开后，每条文案围绕一个真实的戴用场景来写（早八通勤、上课、约会、拍照、妆容搭配等）：谁、在什么时候、做什么事，它在这个场景里解决了什么。佩戴感受仍只写资料里给了的。</p>
         <dl class="pane-kv">
           <dt>数据存放</dt><dd>API Key、固定卖点与词库只存在你的浏览器里；Key 只在请求时发给你填的模型接口。上传的图片不保存。</dd>
           <dt>版本</dt><dd>2026.12.06</dd>
@@ -961,10 +986,29 @@ textarea.control { resize: vertical; min-height: 72px; }
       it.classList.toggle('is-active', (i === 0) === (key === 'vivid'));
     });
     $('styleNote').textContent = NOTES[key];
+    // 浏览器标签页上的图标跟着换
+    var icon = document.querySelector('link[rel="icon"]');
+    if (icon) icon.href = key === 'daily' ? 'ssorcon-icon-blue-64.png' : 'ssorcon-icon-64.png';
     renderCards();
   }
+  /* 切换风格：新主题从点中的那个风格按钮圆形铺开。浏览器不支持、或系统要求减弱动效时直接切换。 */
+  var REDUCED_MOTION = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function switchStyle(key, origin) {
+    if (typeof document.startViewTransition !== 'function' || REDUCED_MOTION) return applyStyle(key);
+    var rect = origin ? origin.getBoundingClientRect() : null;
+    var x = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
+    var y = rect ? rect.top + rect.height / 2 : window.innerHeight / 2;
+    var radius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+    var transition = document.startViewTransition(function () { applyStyle(key); });
+    transition.ready.then(function () {
+      document.documentElement.animate(
+        { clipPath: ['circle(0px at ' + x + 'px ' + y + 'px)', 'circle(' + radius + 'px at ' + x + 'px ' + y + 'px)'] },
+        { duration: 460, easing: 'cubic-bezier(0.2, 0, 0, 1)', pseudoElement: '::view-transition-new(root)' }
+      );
+    }).catch(function () {});
+  }
   Array.prototype.forEach.call(document.querySelectorAll('input[name="style"]'), function (inp) {
-    inp.addEventListener('change', function () { if (inp.checked) applyStyle(inp.value); });
+    inp.addEventListener('change', function () { if (inp.checked) switchStyle(inp.value, inp.closest('.seg-item')); });
   });
 
   /* ---- 上传美瞳图（演示：选图或拖入后模拟看图并回填元素） ---- */
@@ -1030,6 +1074,9 @@ textarea.control { resize: vertical; min-height: 72px; }
     if (this.checked) { box.classList.remove('is-hiding'); box.classList.remove('is-off'); return; }
     box.classList.add('is-hiding');
     setTimeout(function () { box.classList.remove('is-hiding'); box.classList.add('is-off'); }, 150);
+  });
+  $('sceneToggle').addEventListener('change', function () {
+    $('actionRow').classList.toggle('is-scene', this.checked);
   });
   $('memeRefresh').addEventListener('click', function () {
     var btn = this; btn.disabled = true;

@@ -33,6 +33,7 @@ function element() {
     dispatchEvent: function (event) { if (listeners[event]) listeners[event].call(this); },
     focus: function () { this.focused = true; },
     setAttribute: function (name, value) { this[name] = value; },
+    getAttribute: function (name) { return this[name]; },
     querySelector: function (selector) {
       if (['.error', '.callout', '.card-issues', '.card-lines', '.card-actions'].indexOf(selector) !== -1) {
         return this.querySelectorAll(selector)[0] || null;
@@ -64,11 +65,12 @@ function createApp(saved, schedule) {
     'settingsBtn', 'settingsClose', 'settingsModal', 'appWrap',
     'tab-api', 'tab-lib', 'tab-about', 'pane-api', 'pane-lib', 'pane-about',
     'libRefresh', 'libReset', 'libCat', 'libOnlyCand',
-    'actionRow', 'memeToggle', 'memeRefresh', 'memeMeta', 'memeChips', 'errSetupGo',
+    'actionRow', 'memeToggle', 'memeRefresh', 'memeMeta', 'memeChips', 'sceneToggle', 'errSetupGo',
     'visionModel', 'fixedVivid', 'fixedDaily', 'imagePick', 'imageFile', 'imageElements', 'imageRedo'
   ].forEach(function (id) { ids[id] = element(); });
   ids.resultsCount.textContent = '0 条';
   ids.actionRow.classList.add('is-off');
+  var icon = element();
   var storage = Object.assign({ apiKey: 'test-key', model: 'deepseek-v4-flash', count: '2' }, saved);
   var responses = [];
   var requests = [];
@@ -83,7 +85,7 @@ function createApp(saved, schedule) {
       documentElement: element(), body: element(), activeElement: null,
       addEventListener: function () {},
       getElementById: function (id) { return ids[id] || null; },
-      querySelector: function () { return null; },
+      querySelector: function (selector) { return selector === 'link[rel="icon"]' ? icon : null; },
       querySelectorAll: function () { return []; },
       createElement: element
     },
@@ -233,11 +235,71 @@ async function testMemeFailureCooldown() {
   assert.strictEqual(changed.requests.length, 2);
 }
 
+async function testSceneToggleAndRegeneration() {
+  var app = createApp({ scene: '1' });
+  var ids = app.ids;
+  assert.strictEqual(ids.sceneToggle.checked, true);
+  assert.strictEqual(ids.actionRow.classList.contains('is-scene'), true);
+  assert.strictEqual(ids.actionRow.classList.contains('is-off'), true, '实用场景不会打开热梗');
+  ids.sceneToggle.checked = false;
+  ids.sceneToggle.onchange();
+  assert.strictEqual(app.storage.scene, '0');
+  assert.strictEqual(ids.actionRow.classList.contains('is-scene'), false);
+  app.responses.push(copiesReply(['第一条', '第二条']));
+  await ids.genBtn.onclick();
+  assert.ok(!app.requests[0].messages[0].content.includes('这次从实用场景出发'));
+
+  ids.sceneToggle.checked = true;
+  ids.sceneToggle.onchange();
+  assert.strictEqual(app.storage.scene, '1');
+  assert.strictEqual(ids.actionRow.classList.contains('is-scene'), true);
+  app.responses.push(copiesReply(['新第一条', '新第二条']));
+  await ids.genBtn.onclick();
+  var system = app.requests[1].messages[0].content;
+  assert.ok(system.includes('这次从实用场景出发'));
+  var scenes = /^# 本次内容角度（每条文案写指定的这个场景）\n1\. (.+)\n2\. (.+)$/m.exec(system);
+  assert.ok(scenes);
+  var sceneNames = ['早八通勤', '上课或学生党', '约会或见朋友', '拍照出片', '妆容搭配', '穿搭造型', '谁最适合', '连赶几个场合', '什么情况值得入', '特定场合'];
+  assert.ok(sceneNames.includes(scenes[2].split('：')[0]));
+
+  ids.sceneToggle.checked = false;
+  ids.sceneToggle.onchange();
+  app.responses.push(copiesReply(['换个写法']));
+  var secondCard = ids.results.querySelectorAll('.copy-card')[1];
+  await secondCard.querySelector('.act-ghost:nth-child(2)').onclick();
+  var replacement = app.requests[2].messages;
+  assert.ok(replacement[0].content.includes('这次从实用场景出发'));
+  assert.ok(replacement[0].content.includes('\n1. ' + scenes[2] + '\n'));
+  assert.ok(replacement[1].content.includes('场景保持为：' + scenes[2] + '（换一种切入和措辞，不要换场景）'));
+}
+
+async function testMemesDropWearingFeel() {
+  var raw = JSON.stringify([
+    { meme: '不舒服文学', meaning: '温和表达真实感受', usage: '当时以为是我敏感了，但戴上这副确实舒服，眼睛没在硬撑。' },
+    { meme: '想躺平', meaning: '累到不想动', usage: '戴上它眼睛水润一整天' },
+    { meme: 'colorfit', meaning: '适配', usage: '和今天的穿搭很 colorfit' }
+  ]);
+  var names = function (items) { return Array.from(items, function (item) { return [item.meme, item.usage]; }); };
+  // 联网取回的新梗：梗名讲佩戴感受的整条不要，只有例句讲的去掉例句
+  var fetched = createApp();
+  fetched.ids.memeToggle.checked = true;
+  fetched.responses.push(assistantReply('```json\n' + raw + '\n```'));
+  assert.deepStrictEqual(names(await fetched.context.ensureMemes(true)), [['想躺平', ''], ['colorfit', '和今天的穿搭很 colorfit']]);
+  assert.strictEqual(JSON.parse(fetched.storage.meme_cache_v1).items.length, 2);
+  // 旧版留下的缓存里还有这种梗，读出来时同样被过滤，写文案时拿不到那句例句
+  var stored = createApp({ meme: '1', meme_cache_v1: JSON.stringify({ fetchedAt: Date.now(), items: JSON.parse(raw) }) });
+  assert.deepStrictEqual(stored.ids.memeChips.children.map(function (chip) { return chip.getAttribute('aria-label'); }), ['移除热梗「想躺平」', '移除热梗「colorfit」']);
+  assert.deepStrictEqual(names(await stored.context.ensureMemes(false)), [['想躺平', ''], ['colorfit', '和今天的穿搭很 colorfit']]);
+  assert.strictEqual(stored.requests.length, 0, '读缓存不发请求');
+}
+
 async function run() {
   var app = createApp();
   var ids = app.ids;
   assert.strictEqual(ids.resultsCount.textContent, '');
   assert.strictEqual(ids.memeToggle.disabled, false);
+  assert.strictEqual(ids.sceneToggle.checked, false);
+  assert.strictEqual(ids.actionRow.classList.contains('is-scene'), false);
   ids.memeToggle.checked = true;
   app.responses.push(assistantReply('```json\n[{"meme":"哇塞","meaning":"惊喜"},{"meme":"太会了","usage":"这氛围太会了"}]\n```'));
   var items = await app.context.ensureMemes(true);
@@ -368,6 +430,8 @@ async function run() {
   assert.strictEqual(timedOut.ids.memeMeta.textContent, '联网获取失败，这次不加梗。');
   await testStartupDefersMemeFetch();
   await testMemeFailureCooldown();
+  await testMemesDropWearingFeel();
+  await testSceneToggleAndRegeneration();
   await testDuplicateTitleAppearsOnLaterCard();
   await testCountMismatchStaysVisibleAfterRepair();
   await testRegenerateUpdatesOtherCardsAndBatchNotice();

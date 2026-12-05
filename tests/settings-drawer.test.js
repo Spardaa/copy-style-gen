@@ -3,17 +3,27 @@ var fs = require('fs');
 var path = require('path');
 var vm = require('vm');
 
-function setup(savedKey, locked) {
+function setup(savedKey, locked, withTransitions) {
   var ids = {};
   var observer;
+  var transitions = [];
+  var animations = [];
+  var motion = { matches: false };
+  var icon = element();
+  var inputs = [element(), element()];
+  var items = [element(), element()];
   var doc = {
     documentElement: element(),
     activeElement: null,
     body: { style: { overflow: '' } },
     addEventListener: function (type, handler) { this[type] = handler; },
     getElementById: function (id) { return ids[id] || null; },
-    querySelector: function () { return null; },
-    querySelectorAll: function () { return []; }
+    querySelector: function (selector) { return selector === 'link[rel="icon"]' ? icon : null; },
+    querySelectorAll: function (selector) {
+      if (selector === 'input[name="style"]') return inputs;
+      if (selector === '.seg-item') return items;
+      return [];
+    }
   };
   function element() {
     var attrs = {};
@@ -22,6 +32,7 @@ function setup(savedKey, locked) {
       value: '',
       tabIndex: 0,
       hidden: false,
+      classList: { toggle: function () {}, add: function () {}, remove: function () {} },
       addEventListener: function (type, handler) { this[type] = handler; },
       setAttribute: function (key, value) { attrs[key] = value; },
       getAttribute: function (key) { return attrs[key]; },
@@ -29,12 +40,30 @@ function setup(savedKey, locked) {
       focus: function () { doc.activeElement = this; }
     };
   }
+  icon.setAttribute('href', 'assets/ssorcon-icon-64.png');
+  inputs.forEach(function (input, i) {
+    input.value = i === 0 ? 'vivid' : 'daily';
+    input.closest = function (selector) { return selector === '.seg-item' ? items[i] : null; };
+  });
+  items[0].getBoundingClientRect = function () { return { left: 120, top: 64, width: 80, height: 32 }; };
+  if (withTransitions) {
+    doc.startViewTransition = function (update) {
+      var call = { before: doc.documentElement.getAttribute('data-theme') };
+      transitions.push(call);
+      update();
+      call.after = doc.documentElement.getAttribute('data-theme');
+      return { ready: Promise.resolve() };
+    };
+    doc.documentElement.animate = function (frames, options) {
+      animations.push({ frames: frames, options: options });
+    };
+  }
   [
     'appWrap', 'settingsBtn', 'apiStatus', 'apiStatusText', 'setupCallout', 'setupGo',
     'settingsModal', 'settingsClose', 'tab-api', 'tab-lib', 'tab-about',
     'pane-api', 'pane-lib', 'pane-about', 'baseUrl', 'apiKey', 'model',
     'styleSeg', 'styleNote', 'count', 'genBtn', 'genBtnLabel', 'tempVal',
-    'temperature', 'copyAllBtn', 'libRefresh', 'libReset', 'libCat', 'libOnlyCand',
+    'temperature', 'copyAllBtn', 'libRefresh', 'libReset', 'libCat', 'libOnlyCand', 'actionRow', 'sceneToggle',
     'visionModel', 'fixedVivid', 'fixedDaily', 'imagePick', 'imageFile', 'imageElements', 'imageRedo'
   ].forEach(function (id) { ids[id] = element(); });
   var backdrop = element();
@@ -61,6 +90,11 @@ function setup(savedKey, locked) {
   var context = {
     console: console,
     document: doc,
+    innerWidth: 800, innerHeight: 560,
+    matchMedia: function (query) {
+      assert.strictEqual(query, '(prefers-reduced-motion: reduce)');
+      return motion;
+    },
     PromptEngine: { STYLES: { vivid: {}, daily: {} } },
     localStorage: {
       getItem: function (key) { return storage[key] || null; },
@@ -76,6 +110,7 @@ function setup(savedKey, locked) {
   vm.runInContext(fs.readFileSync(path.resolve(__dirname, '..', 'app.js'), 'utf8'), context, { filename: 'app.js' });
   return {
     ids: ids, doc: doc, backdrop: backdrop, storage: storage, statusLabel: statusLabel,
+    icon: icon, inputs: inputs, transitions: transitions, animations: animations, motion: motion,
     unlock: function () {
       ids.appWrap.style.display = '';
       if (observer) observer();
@@ -155,4 +190,43 @@ assert.strictEqual(ids.setupCallout.hidden, true);
 ids.settingsClose.click();
 assert.strictEqual(doc.activeElement, ids.settingsBtn);
 
-console.log('settings drawer tests passed');
+function chooseStyle(app, i) {
+  app.inputs.forEach(function (input, index) { input.checked = index === i; });
+  app.inputs[i].change();
+}
+
+async function testStyleTransition() {
+  var animated = setup('test-key', false, true);
+  assert.strictEqual(animated.transitions.length, 0, '初始化不播放动画');
+  assert.strictEqual(animated.animations.length, 0);
+  assert.strictEqual(animated.icon.getAttribute('href'), 'assets/ssorcon-icon-blue-64.png');
+  chooseStyle(animated, 0);
+  assert.deepStrictEqual(animated.transitions, [{ before: 'luxe', after: 'y2k' }]);
+  assert.strictEqual(animated.icon.getAttribute('href'), 'assets/ssorcon-icon-64.png');
+  await Promise.resolve();
+  assert.strictEqual(animated.animations.length, 1);
+  var animation = animated.animations[0];
+  assert.strictEqual(animation.options.pseudoElement, '::view-transition-new(root)');
+  assert.strictEqual(animation.options.duration, 460);
+  assert.strictEqual(animation.options.easing, 'cubic-bezier(0.2, 0, 0, 1)');
+  assert.strictEqual(animation.frames.clipPath[0], 'circle(0px at 160px 80px)');
+  assert.strictEqual(animation.frames.clipPath[1], 'circle(800px at 160px 80px)');
+
+  animated.motion.matches = true;
+  chooseStyle(animated, 1);
+  assert.strictEqual(animated.transitions.length, 1, '每次切换重新读取减少动态效果设置');
+  assert.strictEqual(animated.doc.documentElement.getAttribute('data-theme'), 'luxe');
+  assert.strictEqual(animated.icon.getAttribute('href'), 'assets/ssorcon-icon-blue-64.png');
+
+  var unsupported = setup('test-key', false);
+  chooseStyle(unsupported, 0);
+  assert.strictEqual(unsupported.doc.documentElement.getAttribute('data-theme'), 'y2k');
+  assert.strictEqual(unsupported.icon.getAttribute('href'), 'assets/ssorcon-icon-64.png');
+}
+
+testStyleTransition().then(function () {
+  console.log('settings drawer tests passed');
+}).catch(function (error) {
+  console.error(error);
+  process.exitCode = 1;
+});

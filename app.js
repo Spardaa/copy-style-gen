@@ -106,10 +106,29 @@
       item.classList.toggle('is-active', i === (style === 'daily' ? 1 : 0));
     });
     $('styleNote').textContent = STYLE_NOTES[style];
+    var icon = document.querySelector('link[rel="icon"]');
+    var iconPath = style === 'daily' ? 'assets/ssorcon-icon-blue-64.png' : 'assets/ssorcon-icon-64.png';
+    if (icon && icon.getAttribute('href') !== iconPath) icon.setAttribute('href', iconPath);
     if (changed) {
       invalidateImageAnalysis();
       if (state.images.length && !imageElementsEdited) analyzeImages();
     }
+  }
+
+  function switchStyle(style, origin) {
+    if (typeof document.startViewTransition !== 'function' ||
+        (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return applyStyle(style);
+    var rect = origin ? origin.getBoundingClientRect() : null;
+    var x = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
+    var y = rect ? rect.top + rect.height / 2 : window.innerHeight / 2;
+    var radius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+    var transition = document.startViewTransition(function () { applyStyle(style); });
+    transition.ready.then(function () {
+      document.documentElement.animate(
+        { clipPath: ['circle(0px at ' + x + 'px ' + y + 'px)', 'circle(' + radius + 'px at ' + x + 'px ' + y + 'px)'] },
+        { duration: 460, easing: 'cubic-bezier(0.2, 0, 0, 1)', pseudoElement: '::view-transition-new(root)' }
+      );
+    }).catch(function () {});
   }
 
   function initStyleRadios() {
@@ -119,7 +138,7 @@
       inp.addEventListener('change', function () {
         if (!inp.checked) return;
         LS.set('style', inp.value);
-        applyStyle(inp.value);
+        switchStyle(inp.value, inp.closest('.seg-item'));
       });
     });
     applyStyle(state.style);
@@ -938,6 +957,18 @@
     return toggle.checked ? items : [];
   }
 
+  function bindScene() {
+    var toggle = $('sceneToggle');
+    var row = $('actionRow');
+    if (!toggle || !row) return;
+    toggle.checked = LS.get('scene', '0') === '1';
+    row.classList[toggle.checked ? 'add' : 'remove']('is-scene');
+    toggle.onchange = function () {
+      LS.set('scene', toggle.checked ? '1' : '0');
+      row.classList[toggle.checked ? 'add' : 'remove']('is-scene');
+    };
+  }
+
   // ---- 结果卡片 ----
   function describeIssue(issue) {
     var count = /^应输出 (\d+) 条，实际解析到 (\d+) 条$/.exec(issue);
@@ -1225,6 +1256,8 @@
         keywords: state.resultInputs.keywords,
         fixedFacts: state.resultInputs.fixedFacts,
         imageElements: state.resultInputs.imageElements,
+        scene: state.resultInputs.scene,
+        sceneOffset: state.resultInputs.sceneOffset,
         index: index,
         others: copies.filter(function (copy, i) { return i !== index; }),
         replaced: copies[index]
@@ -1308,11 +1341,13 @@
         await pendingImages;
       }
       var style = state.style;
+      var sceneToggle = $('sceneToggle');
       var opts = {
         style: style, count: count, intensity: 'mid',
         pastCopies: $('pastCopies').value, keywords: $('keywords').value,
         fixedFacts: $(style === 'daily' ? 'fixedDaily' : 'fixedVivid').value,
-        imageElements: $('imageElements').value.trim()
+        imageElements: $('imageElements').value.trim(),
+        scene: !!(sceneToggle && sceneToggle.checked)
       };
       if (memes.length) opts.memes = memes;
       status.textContent = '正在生成，请稍候…';
@@ -1355,7 +1390,8 @@
       state.resultStyle = style;
       state.resultInputs = {
         pastCopies: opts.pastCopies, keywords: opts.keywords, count: count,
-        fixedFacts: opts.fixedFacts, imageElements: opts.imageElements
+        fixedFacts: opts.fixedFacts, imageElements: opts.imageElements,
+        scene: opts.scene, sceneOffset: built.sceneOffset
       };
       renderResults(copies, describeIssues(copies, built.facts, count, issues));
       window._lastCopies = copies;
@@ -1399,6 +1435,7 @@
     bindLibPanel();
     bindSettingsDrawer();
     bindMemes();
+    bindScene();
     bindImages();
     openInitialSetup();
   }

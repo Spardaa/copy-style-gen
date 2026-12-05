@@ -20,6 +20,7 @@ function element() {
     addEventListener: function (type, handler) { listeners[type] = handler; },
     emit: function (type, event) { return listeners[type].call(this, event); },
     setAttribute: function (name, value) { this[name] = value; },
+    getAttribute: function (name) { return this[name]; },
     appendChild: function (child) { this.children.push(child); },
     replaceChild: function (child, old) { this.children[this.children.indexOf(old)] = child; },
     querySelector: function (selector) {
@@ -40,7 +41,7 @@ function setup(saved) {
     'settingsBtn', 'settingsClose', 'settingsModal', 'appWrap',
     'tab-api', 'tab-lib', 'tab-about', 'pane-api', 'pane-lib', 'pane-about',
     'libRefresh', 'libReset', 'libCat', 'libOnlyCand',
-    'actionRow', 'memeToggle', 'memeRefresh', 'memeMeta', 'memeChips',
+    'actionRow', 'memeToggle', 'memeRefresh', 'memeMeta', 'memeChips', 'sceneToggle',
     'imagePick', 'imageFile', 'imageStrip', 'imageThumbs', 'imageElements', 'imageRedo', 'imageStatus',
     'visionModel', 'fixedVivid', 'fixedDaily'
   ].forEach(function (id) { ids[id] = element(); });
@@ -49,7 +50,9 @@ function setup(saved) {
   var storage = Object.assign({ baseUrl: 'https://example.test/v1', apiKey: 'test-key', model: 'writer', count: '1' }, saved);
   var daily = element();
   daily.value = 'daily';
+  daily.closest = function () { return null; };
   var panel = element();
+  var icon = element();
   var requests = [];
   var responses = [];
   var timers = [];
@@ -65,7 +68,10 @@ function setup(saved) {
       documentElement: element(), body: element(),
       getElementById: function (id) { return ids[id] || null; },
       addEventListener: function () {},
-      querySelector: function (selector) { return selector === '.panel-input' ? panel : null; },
+      querySelector: function (selector) {
+        if (selector === '.panel-input') return panel;
+        return selector === 'link[rel="icon"]' ? icon : null;
+      },
       querySelectorAll: function (selector) { return selector === 'input[name="style"]' ? [daily] : []; },
       createElement: element
     },

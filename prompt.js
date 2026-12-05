@@ -201,6 +201,19 @@
     return selected;
   }
 
+  var SCENES = [
+    '早八通勤：赶时间出门，素颜或淡妆也要有气色，到公司也是精神的状态',
+    '上课或学生党：教室、图书馆、赶课，近距离看也自然',
+    '约会或见朋友：约会、聚会、见面的场合，想让眼神加分',
+    '拍照出片：自拍、旅拍、演唱会或夜景灯光下',
+    '妆容搭配：配什么妆容和色系，什么妆容衬得出它',
+    '穿搭造型：和当天的穿衣风格怎么搭',
+    '谁最适合：什么瞳色、什么肤色、什么样的人戴最好看',
+    '连赶几个场合：上班、下班后的聚会，同一副怎么接得上',
+    '什么情况值得入：什么样的人会反复戴它',
+    '特定场合：面试、见家长、参加婚礼、过节、旅行'
+  ];
+
   function angleList(facts) {
     var pool = [
       '第一眼视觉冲击：突出用户给出的颜色带来的上眼感受',
@@ -227,15 +240,16 @@
     return pool;
   }
 
-  function angleFor(index, facts) {
+  function angleFor(index, facts, scene, sceneOffset) {
+    if (scene) return SCENES[(index + sceneOffset) % SCENES.length];
     var pool = angleList(facts);
     return pool[index % pool.length];
   }
 
-  function creativeAngles(n, facts, firstIndex, memes, memeOffset) {
+  function creativeAngles(n, facts, firstIndex, memes, memeOffset, scene, sceneOffset) {
     var out = [];
     for (var i = 0; i < n; i++) {
-      var line = (i + 1) + '. ' + angleFor(firstIndex + i, facts);
+      var line = (i + 1) + '. ' + angleFor(firstIndex + i, facts, scene, sceneOffset);
       // 打开热梗时给每条指定一个梗，按顺序轮着分。让模型照指定的融入，比让它自己挑可靠得多。
       if (memes.length) line += '（这条必须融入的热梗：' + memes[(firstIndex + i + memeOffset) % memes.length].meme + '）';
       out.push(line);
@@ -292,6 +306,7 @@
     var hasImage = !!imageText.trim();
     var hasKeywords = !!keywordText.trim();
     var inputMode = inputModeOf(hasPast, hasKeywords || hasFixed || hasImage);
+    var scene = !!opts.scene;
     var memes = (Array.isArray(opts.memes) ? opts.memes : []).filter(function (item) {
       return item && typeof item.meme === 'string' && item.meme.trim();
     });
@@ -353,6 +368,11 @@
     sys.push('产品信息以本次资料为准：资料里有的（颜色、花纹、价格、促销、规格、效果）放心写、写足、放在显眼的位置；没给的颜色和参数不提，也不解释为什么没提。');
     sys.push('语气笃定、敢夸，直接给成品；不写免责、提示核对、「以实物为准」这类话。');
     sys.push('样例里的角色名、品牌名、系列名只是语气参考，文案里不要出现；' + n + ' 条之间标题、角度、卖点互不相同。');
+    if (scene) {
+      sys.push('这次从实用场景出发：每条文案围绕「本次内容角度」里指定的那个真实戴用场景来写，谁、在什么时候、做什么事，它在这个场景里解决了什么、带来什么。');
+      sys.push('像在分享自己的用法：什么时候戴、为什么这时候戴它、谁最适合，说清楚；好看点到为止，不再是主体。标题也从场景切入。');
+      sys.push('佩戴感受只写资料里给了的：资料没提，就不写佩戴体验（闷不闷、干不干、舒不舒服、累不累、能戴多久）。场景和梗带出来的身体感受，只借来说心情和状态，不往眼睛和佩戴上落。从场合、搭配、人群、气色这些角度写它的用处。');
+    }
     if (!facts.hasColor && !facts.source) {
       sys.push('这次的资料里没有颜色和花纹：写人设、氛围和上眼情绪，照样写得饱满；不替产品起色名、编花纹。');
     }
@@ -367,18 +387,25 @@
     }
     if (memes.length) sys.push('这次要融入热梗：每条文案都带上给它指定的那个梗。');
     sys.push('');
-    sys.push('# 本次内容角度（每条只负责一个主角度，禁止换词复述）');
-    sys.push(creativeAngles(n, facts, firstIndex || 0, memes, memeOffset));
+    // 场景从清单的第几项开始轮着分。没给时每批随机取一个，这样连着生成几批，前几条的场景也会换；开关关着就不取随机数
+    var offset = opts.sceneOffset;
+    var sceneOffset = typeof offset === 'number' && isFinite(offset)
+      ? ((Math.floor(offset) % SCENES.length) + SCENES.length) % SCENES.length
+      : (scene ? Math.floor(Math.random() * SCENES.length) : 0);
+    sys.push(scene ? '# 本次内容角度（每条文案写指定的这个场景）' : '# 本次内容角度（每条只负责一个主角度，禁止换词复述）');
+    sys.push(creativeAngles(n, facts, firstIndex || 0, memes, memeOffset, scene, sceneOffset));
+    // 实测不带梗时有一批 5 条整体串了位，每条写成了下一个场景，所以把对应关系明确写出来
+    if (scene) sys.push('按序号一一对应：第 1 条文案写第 1 个场景，第 2 条写第 2 个，依次下去，不要调换顺序。');
     sys.push('');
     if (memes.length) {
       sys.push('# 本次要融入的热梗（联网取到的最近热梗，只借语气，不是产品事实）');
       memes.forEach(function (item) {
         var meaning = (item.meaning || '').replace(/[。！？.!?]+$/, '');
-        sys.push('- ' + item.meme + '：' + meaning + '。用法示例：' + item.usage);
+        sys.push('- ' + item.meme + '：' + meaning + (item.usage ? '。用法示例：' + item.usage : ''));
       });
       sys.push('每条文案必须带上「本次内容角度」里给它指定的那个梗：标题或正文里要出现这个梗的原词，自然融进语气里；想再带 1 个别的梗也可以，最多 2 个。');
       sys.push('用法示例只用来体会这个梗怎么说话，不要原句照抄，要结合这款产品重写。');
-      sys.push('梗只借语气和氛围，不带来任何产品信息：不得借梗编造价格、促销、规格或功效，这些只写资料里有的；用法示例里的产品描述也不要照搬，产品信息仍然只以本次资料为准。');
+      sys.push('梗只借语气和氛围，不带来任何产品信息：不得借梗编造价格、促销、规格、功效或佩戴感受（舒不舒服、干不干、累不累、眼睛撑不撑），这些只写资料里有的；用法示例里的产品描述也不要照搬，产品信息仍然只以本次资料为准。');
       sys.push('');
     }
     sys.push('# 输出契约');
@@ -415,7 +442,9 @@
       facts: facts,
       count: n,
       inputMode: inputMode,
-      memeOffset: memeOffset
+      memeOffset: memeOffset,
+      scene: scene,
+      sceneOffset: sceneOffset
     };
   }
 
@@ -438,12 +467,17 @@
       imageElements: opts.imageElements,
       memes: opts.memes,
       memeOffset: memeOffset,
+      scene: opts.scene,
+      sceneOffset: opts.sceneOffset,
       count: 1
     }, index);
+    var angle = angleFor(index, built.facts, built.scene, built.sceneOffset);
     var request = [
       '# 替换要求',
       '这是在替换第 ' + (index + 1) + ' 条文案，其余条目不动。',
-      '主角度保持为：' + angleFor(index, built.facts) + '（换一种切入和措辞，不要换角度）',
+      built.scene
+        ? '场景保持为：' + angle + '（换一种切入和措辞，不要换场景）'
+        : '主角度保持为：' + angle + '（换一种切入和措辞，不要换角度）',
       '被替换的原标题：' + stripUnauthorized(opts.replaced.title, built.facts).trim() + '（新标题必须明显不同）',
       memes.length ? '这条融入的热梗换成：' + memes[(index + memeOffset) % memes.length].meme + '，不要再用来替换那条用过的梗。' : '',
       '其余已生成的标题（标题、角度、卖点都不要与它们重复）：'
@@ -504,15 +538,19 @@
   function buildMemeFetchMessages() {
     return [
       { role: 'system', content: '你是小红书网络热梗编辑。只输出一个 JSON 数组，不要任何解释、前言或代码块标记。' },
-      { role: 'user', content: '请联网搜索最近 30 天内小红书、微博、抖音上正在流行或仍在上升期的网络热梗、口头禅、感叹语（美妆、穿搭、二次元圈层优先），已经过气的不要。输出 12 条，JSON 数组，每条形如 {"meme":"不超过8个字的梗","meaning":"一句话含义","usage":"用在一条美瞳种草文案里的自然用法示例（一句话）"}。要求：usage 里不得出现任何产品参数、价格、品牌名、医疗或功效说法；不要低俗、擦边、政治、辱骂类内容。' }
+      { role: 'user', content: '请联网搜索最近 30 天内小红书、微博、抖音上正在流行或仍在上升期的网络热梗、口头禅、感叹语（美妆、穿搭、二次元圈层优先），已经过气的不要。输出 12 条，JSON 数组，每条形如 {"meme":"不超过8个字的梗","meaning":"一句话含义","usage":"把这个梗用在一句美瞳种草文案里的例句（一句话），只借语气说场合、心情或状态"}。要求：usage 里不得出现任何产品参数、价格、品牌名、医疗或功效说法，也不要写戴上之后的感受（舒不舒服、干不干、累不累、眼睛撑不撑这类）；不要低俗、擦边、政治、辱骂类内容。' }
     ];
   }
 
   var HIGH_RISK_MEME = /治疗|疗效|治愈|矫正|恢复视力|护眼|最好|最强|最大|最低|最便宜|全网最低|第一名|第一品牌|国家级|世界级|顶级|领导|政府|国家|政党|军队|毒品|赌博|色情|约炮|裸照|性爱|操你|妈的|傻逼|婊|贱人|死全家|自杀|自残/;
 
+  // 梗名或含义本身讲佩戴感受的整条不要，例句里的佩戴感受不进提示词：实测模型会照着「戴上确实舒服」这类例句，写出资料里没给的说法
+  // 「不干」后面跟「了、活、事」的是在讲心情（我不干了、不干活），不算
+  var WEARING_FEEL = /舒服|舒适|不干(?![了胶活事涉])|干涩|眼干|干眼|水润|透气|无感|异物感|磨眼|累眼|不累|酸涩|滑片|敏感眼|红血丝|戴一整天|戴一天|戴整天|久戴|不闷|闷眼|硬撑/;
+
   function containsProductParam(text) {
     // 保留事实表未覆盖的参数关键词。
-    return /着色|度数|基弧/.test(text) || hasFactToken(text);
+    return /着色|度数|基弧|透氧|含水量/.test(text) || hasFactToken(text);
   }
 
   function parseMemes(raw) {
@@ -534,9 +572,9 @@
       var meaning = typeof item.meaning === 'string' ? item.meaning.trim() : '';
       var usage = typeof item.usage === 'string' ? item.usage.trim() : '';
       if (HIGH_RISK_MEME.test(meme + '\n' + meaning + '\n' + usage) ||
-          [meme, meaning, usage].some(containsProductParam)) continue;
+          [meme, meaning, usage].some(containsProductParam) || WEARING_FEEL.test(meme + '\n' + meaning)) continue;
       seen[meme] = true;
-      result.push({ meme: meme, meaning: meaning, usage: usage });
+      result.push({ meme: meme, meaning: meaning, usage: WEARING_FEEL.test(usage) ? '' : usage });
     }
     return result;
   }

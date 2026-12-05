@@ -47,6 +47,7 @@ async function run() {
     'settingsBtn', 'settingsClose', 'settingsModal', 'appWrap',
     'tab-api', 'tab-lib', 'tab-about', 'pane-api', 'pane-lib', 'pane-about',
     'libRefresh', 'libReset', 'libCat', 'libOnlyCand',
+    'actionRow', 'sceneToggle',
     'visionModel', 'fixedVivid', 'fixedDaily', 'imagePick', 'imageFile', 'imageElements', 'imageRedo'
   ].forEach(function (id) { ids[id] = element(id, events); });
   ids.baseUrl.value = 'https://example.test/v1';
@@ -54,6 +55,10 @@ async function run() {
   ids.model.value = 'deepseek-v4-flash';
   ids.count.value = '1';
   ids.temperature.value = '0.95';
+  var icon = {
+    getAttribute: function (name) { return this[name]; },
+    setAttribute: function (name, value) { this[name] = value; }
+  };
 
   var context = {
     console: console,
@@ -72,7 +77,7 @@ async function run() {
       activeElement: null,
       addEventListener: function () {},
       getElementById: function (id) { return ids[id] || null; },
-      querySelector: function () { return null; },
+      querySelector: function (selector) { return selector === 'link[rel="icon"]' ? icon : null; },
       querySelectorAll: function () { return []; },
       createElement: function (tag) { return element(tag, events); },
       body: { style: {}, appendChild: function () {}, removeChild: function () {} }
