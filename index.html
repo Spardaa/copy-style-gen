@@ -40,6 +40,10 @@
   --t-enter: 240ms;
   --t-theme: 220ms;
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  /* 切换风格的动画：新主题从被点的切换项晕开，外沿带一圈光环。要调快慢、节奏、边的软硬，改这三个值 */
+  --theme-wave-duration: 1300ms;
+  --theme-wave-ease: cubic-bezier(0.42, 0, 0.58, 1);
+  --theme-wave-feather: 48px;
 }
 
 /* ---------- 显色风格 · Y2K：粉 + 白，取自 logo 的配色；贴纸感、硬投影、圆润 ---------- */
@@ -79,6 +83,9 @@
   --num-bg: var(--surface-3);
   --num-fg: var(--fg);
   --num-track: 0.02em;
+  /* 切到本风格时，跟着一起扩散的那圈光环 */
+  --theme-wave-ring: rgba(226, 72, 134, 0.95);
+  --theme-wave-ring-glow: rgba(255, 150, 200, 0.55);
 }
 
 /* ---------- 日常风格 · 蓝调轻奢：瓷白 + 墨蓝 + 天蓝，取自蓝色 logo 的配色；衬线字、发丝线、平而克制的面 ---------- */
@@ -120,6 +127,9 @@
   --seg-active-bg: transparent;
   --seg-active-fg: #16222E;
   --seg-active-shadow: none;
+  /* 切到本风格时，跟着一起扩散的那圈光环 */
+  --theme-wave-ring: rgba(70, 188, 230, 0.95);
+  --theme-wave-ring-glow: rgba(70, 188, 230, 0.5);
 }
 
 /* ============================================================
@@ -548,7 +558,8 @@ textarea.control { resize: vertical; min-height: 72px; }
   .panel-output { min-height: 0; }
 }
 @media (max-width: 560px) {
-  :root { --pad-page: 16px; --pad-panel: 18px; }
+  /* 窄屏路程短，切换动画也相应更短、柔边更窄 */
+  :root { --pad-page: 16px; --pad-panel: 18px; --theme-wave-duration: 950ms; --theme-wave-feather: 36px; }
   .masthead { padding-top: 16px; }
   .brand { gap: 10px; }
   .brand-logo { width: 112px; height: 74px; }
@@ -573,10 +584,30 @@ textarea.control { resize: vertical; min-height: 72px; }
 /* ============================================================
    动效降级：减少动效时去掉位移与旋转，只保留淡入
    ============================================================ */
-/* ---- 切换风格：新主题从点中的那个风格按钮圆形铺开盖过旧主题（动画在脚本里）；不支持或系统要求减弱动效时直接切换 ---- */
+/* ---- 切换风格：新主题从被点的切换项晕开盖过旧主题（动画在脚本里，参数是 --theme-wave-*）；不支持或系统要求减弱动效时直接切换 ---- */
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 ::view-transition-old(root) { z-index: 1; }
 ::view-transition-new(root) { z-index: 10; }
+/* 柔边：新主题的边缘往外淡出 --theme-wave-feather 这么宽，不再是一条硬线把卡片切开。遮罩不起作用的浏览器里由脚本给的裁剪圆兜底，变成硬边的圆 */
+::view-transition-new(root) {
+  mask-image: radial-gradient(circle closest-side, #000 calc(100% - var(--theme-wave-feather, 48px)), transparent 100%);
+  mask-repeat: no-repeat;
+}
+/* 跟着柔边一起扩散的那圈光环。光环是页面里一个看不见的圆环（.theme-wave），过渡期间不画它自己的快照，只画它所在组的边框和外发光；
+   组的尺寸由浏览器在「过渡前的小圆」和「过渡后的大圆」之间补间，所以环的粗细不随大小变。颜色 --theme-wave-ring、--theme-wave-ring-glow 跟主题走 */
+.theme-wave {
+  position: fixed; left: 0; top: 0; width: 0; height: 0; border-radius: 50%;
+  pointer-events: none; opacity: 0;
+  view-transition-name: theme-wave;
+}
+::view-transition-group(theme-wave) {
+  z-index: 100; border-radius: 50%;
+  border: 2px solid var(--theme-wave-ring);
+  box-shadow: 0 0 0 1px var(--theme-wave-ring), 0 0 28px 8px var(--theme-wave-ring-glow), inset 0 0 18px 3px var(--theme-wave-ring-glow);
+  animation-duration: var(--theme-wave-duration);
+  animation-timing-function: var(--theme-wave-ease);
+}
+::view-transition-old(theme-wave), ::view-transition-new(theme-wave) { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
@@ -860,13 +891,15 @@ textarea.control { resize: vertical; min-height: 72px; }
     </div>
   </section>
 </div>
+<!-- 切换风格时跟着扩散的那圈光环，平时不可见；位置和大小由 app.js 的 switchStyle() 设置 -->
+<div class="theme-wave" aria-hidden="true"></div>
 
-<script src="styles/common.js?v=20261206-2"></script>
-<script src="styles/vivid.js?v=20261206-2"></script>
-<script src="styles/daily.js?v=20261206-2"></script>
-<script src="evolve.js?v=20261206-2"></script>
-<script src="prompt.js?v=20261206-2"></script>
-<script src="auth.js?v=20261206-2"></script>
-<script src="app.js?v=20261206-2"></script>
+<script src="styles/common.js?v=20261206-4"></script>
+<script src="styles/vivid.js?v=20261206-4"></script>
+<script src="styles/daily.js?v=20261206-4"></script>
+<script src="evolve.js?v=20261206-4"></script>
+<script src="prompt.js?v=20261206-4"></script>
+<script src="auth.js?v=20261206-4"></script>
+<script src="app.js?v=20261206-4"></script>
 </body>
 </html>

@@ -115,20 +115,81 @@
     }
   }
 
+  var waveAnims = [];
+  // 最新开始的那一段过渡。它的收尾负责把光环归零；比它早的那几段收尾时不能动光环，否则会赶在下一段截图之前把小圆抹掉
+  var waveOwner = null;
+  function cancelAll(list) {
+    list.forEach(function (a) { try { a.cancel(); } catch (e) {} });
+  }
+  // 上一段过渡里脚本挂的动画要收干净再开始下一段，否则两段挨得近时新版 Chrome 会直接崩溃（实测 159 内核）
+  function stopWave() {
+    cancelAll(waveAnims);
+    waveAnims = [];
+  }
   function switchStyle(style, origin) {
     if (typeof document.startViewTransition !== 'function' ||
         (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return applyStyle(style);
+    stopWave();
+    // 这一段的动画记在 anims 里，就是 stopWave() 清空后的那个数组。之后再来一段会换一个新数组，
+    // 所以这一段的收尾只收得到自己挂的动画，碰不到下一段的
+    var anims = waveAnims;
     var rect = origin ? origin.getBoundingClientRect() : null;
-    var x = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
-    var y = rect ? rect.top + rect.height / 2 : window.innerHeight / 2;
-    var radius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
-    var transition = document.startViewTransition(function () { applyStyle(style); });
+    var x = Math.round(rect ? rect.left + rect.width / 2 : window.innerWidth / 2);
+    var y = Math.round(rect ? rect.top + rect.height / 2 : window.innerHeight / 2);
+    // 参数读样式令牌（和原型里是同一组）。边缘有一圈柔边，所以范围要多留出这一圈的宽度，收尾时四个角才已经是实色
+    var root = getComputedStyle(document.documentElement);
+    var feather = parseFloat(root.getPropertyValue('--theme-wave-feather')) || 48;
+    var duration = parseFloat(root.getPropertyValue('--theme-wave-duration')) || 1300;
+    var easing = root.getPropertyValue('--theme-wave-ease').trim() || 'cubic-bezier(0.42, 0, 0.58, 1)';
+    var reach = Math.ceil(Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y)) + feather);
+    // 光环是一个看不见的圆环。过渡前把它摆成柔边那么大的小圆，新状态里摆到最终大小，浏览器会在这两个尺寸之间补间
+    var wave = document.querySelector('.theme-wave');
+    var place = function (size) {
+      wave.style.left = (x - size) + 'px'; wave.style.top = (y - size) + 'px';
+      wave.style.width = wave.style.height = (2 * size) + 'px';
+    };
+    if (wave) place(feather);
+    var transition = document.startViewTransition(function () {
+      applyStyle(style);
+      if (wave) place(reach);
+    });
+    waveOwner = transition;
+    // 过渡期间浏览器会把点击拦在根节点上，页面点不动。收到这种点击就把动画直接走到头，再把它转给下面真正的元素，不用点第二下
+    var forward = function (event) {
+      if (event.target !== document.documentElement) return;
+      document.removeEventListener('click', forward, true);
+      if (transition.skipTransition) transition.skipTransition();
+      transition.finished.then(function () {
+        var target = document.elementFromPoint(event.clientX, event.clientY);
+        if (!target) return;
+        target.click();
+        if (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) target.focus();
+      }).catch(function () {});
+    };
+    document.addEventListener('click', forward, true);
     transition.ready.then(function () {
-      document.documentElement.animate(
-        { clipPath: ['circle(0px at ' + x + 'px ' + y + 'px)', 'circle(' + radius + 'px at ' + x + 'px ' + y + 'px)'] },
-        { duration: 460, easing: 'cubic-bezier(0.2, 0, 0, 1)', pseudoElement: '::view-transition-new(root)' }
-      );
+      anims.push(document.documentElement.animate(
+        {
+          // 裁剪圆是兜底：遮罩不起作用时就是一个硬边的圆。它和遮罩一起从切换项长到整个窗口
+          clipPath: ['circle(' + feather + 'px at ' + x + 'px ' + y + 'px)', 'circle(' + reach + 'px at ' + x + 'px ' + y + 'px)'],
+          maskSize: [(2 * feather) + 'px ' + (2 * feather) + 'px', (2 * reach) + 'px ' + (2 * reach) + 'px'],
+          maskPosition: [(x - feather) + 'px ' + (y - feather) + 'px', (x - reach) + 'px ' + (y - reach) + 'px']
+        },
+        { duration: duration, easing: easing, pseudoElement: '::view-transition-new(root)' }
+      ));
+      // 光环走到后段淡出，收尾时不会在四个角上突然消失
+      anims.push(document.documentElement.animate(
+        { opacity: [1, 1, 0], offset: [0, 0.78, 1] },
+        { duration: duration, easing: 'linear', pseudoElement: '::view-transition-group(theme-wave)' }
+      ));
     }).catch(function () {});
+    var done = function () {
+      document.removeEventListener('click', forward, true);
+      cancelAll(anims);
+      // 已经有新的一段接手时，光环归它摆，这里不动
+      if (waveOwner === transition && wave) place(0);
+    };
+    transition.finished.then(done).catch(done);
   }
 
   function initStyleRadios() {
