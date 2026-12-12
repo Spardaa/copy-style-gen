@@ -83,6 +83,10 @@
     var source = query && chosen.source === query.id ? query : C.byId(data.items,chosen.source);
     var visual = (active === 'source' ? source : C.byId(data.items,chosen[active])) || source || C.byId(data.items,chosen.template);
     var thumb = visual && (visual.temporary || (urls && urls.get(visual.files.cover || visual.files.thumb)));
+    var barImage = thumb ? '<img alt="" src="' + safe(thumb) + '">' : '';
+    if (visual && visual.files && urls && urls.image && (visual.files.cover || visual.files.thumb)) {
+      barImage = urls.image(visual.files.cover || visual.files.thumb,'alt=""');
+    }
     var frame = W.mediaView.visual(visual,chosen,icons,urls,source);
     var n = Object.keys(chosen).length, first, warning;
     var out = '<header class="preview-head"><h2 class="panel-title">组合预览</h2>' +
@@ -99,7 +103,7 @@
     return {
       frame: frame, content: out + '<div class="copy-row">' + (warning || '<span class="opt">' + (n ? '再选同类可替换' : '点素材下方的「加入」开始组合') +
         '</span>') + (first ? btn('copyMix', icons.copy + '复制文字', 'act act-solid') : '') + '</div>',
-      bar: (thumb ? '<img alt="" src="' + safe(thumb) + '">' : '') + '<div class="grow"><strong class="ell">已选 ' + n + ' 项</strong><span id="barNote" class="ell bar-note" role="status"></span><span class="ell opt">' +
+      bar: barImage + '<div class="grow"><strong class="ell">已选 ' + n + ' 项</strong><span id="barNote" class="ell bar-note" role="status"></span><span class="ell opt">' +
         (first ? safe(first.text) : visual ? safe(visual.name) : '点「加入」试搭素材') + '</span></div>' + btn('peek', '组合预览', 'act act-solid'),
       foot: (n ? btn('clearMix', '清空') : '') + btn('close', '继续挑选', 'cta')
     };

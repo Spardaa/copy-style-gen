@@ -35,7 +35,12 @@ assert.strictEqual(new Set(scripts.map(function (s) { return s.split('?v=')[1]; 
 assert.ok(scripts.every(function (s) { return /\?v=\d{8}(-\d+)?$/.test(s); }));
 var labScripts = Array.from(read('media-lab/index.html').matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g), function (m) { return m[1]; });
 assert.deepStrictEqual(labScripts, scripts.slice(6,8).map(function (s) { return '../' + s; }));
-var names = scripts.map(function (s) { return s.split('?')[0]; });
+var allNames = scripts.map(function (s) { return s.split('?')[0]; });
+var vendor = 'assets/cos/cos-js-sdk-v5.min.js';
+var cloudFiles = ['cos','cos-files','cos-store','cloud','cloud-history'].map(function (s) { return 'workspace/' + s + '.js'; });
+assert.strictEqual(allNames.length,26);
+assert.deepStrictEqual(allNames.slice(18,24),[vendor].concat(cloudFiles));
+var names = allNames.slice(0,18).concat(allNames.slice(24));
 assert.deepStrictEqual(names.filter(function (s) { return !s.startsWith('workspace/'); }),
   ['styles/common.js','styles/vivid.js','styles/daily.js','evolve.js','prompt.js','auth.js','app.js']);
 assert.strictEqual(names[5], 'auth.js');
@@ -52,7 +57,7 @@ assert.ok(!/mediaData|brandData|data:image\/|离线演示/.test(html));
 assert.ok(html.includes('id="settingsModal"') && html.includes('id="sheet"'));
 names.slice(0, 3).forEach(load);
 load('prompt.js');
-names.slice(6, -1).forEach(function (name) {
+allNames.slice(6, -1).filter(function (name) { return name !== vendor; }).forEach(function (name) {
   var src = read(name);
   assert.ok(name.startsWith('workspace/'));
   assert.ok(src.trim().split('\n').length <= 500);

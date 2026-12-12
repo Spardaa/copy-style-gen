@@ -5,7 +5,7 @@ module.exports = function page(options) {
   var storage = { apiKey: 'fixture', count: '1' }, logs = [], requests = [], clipboard = [], replies = [], timers = [];
   var doc = {}, box = { document:doc, URL:URL, Blob:Blob, AbortController:AbortController,
     crypto:require('crypto').webcrypto, console:{}, isSecureContext:true,
-    navigator:{clipboard:{writeText:async function (s) { clipboard.push(s); }}},
+    navigator:{userAgent:'fixture',clipboard:{writeText:async function (s) { clipboard.push(s); }}},
     setTimeout:function (fn,ms) { var t = {fn:fn,ms:ms}; timers.push(t); return t; },
     clearTimeout:function (t) { if (t) t.cancelled = true; },
     localStorage:{getItem:function (k) { return storage[k]; }, setItem:function (k,v) { storage[k] = v; },

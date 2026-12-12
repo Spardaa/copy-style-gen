@@ -1,7 +1,7 @@
 # Ssorcon 工作台 · 腾讯云开通清单
 
 共 10 步，预计配置用时 20–30 分钟，另留时间做真机测试。腾讯云账号已实名，无需重新注册。
-你本人登录腾讯云并生成密钥。代操作人按文末[操作参数](#操作参数)配置控制台，在生成或填写密钥前交还操作权。当前工作台还未接云，第 9 步等支持云端存储的预览版就绪后再做。
+你本人登录腾讯云并生成密钥。代操作人按文末[操作参数](#操作参数)配置控制台，在生成或填写密钥前交还操作权。第 9 步须使用支持云端存储的预览版，真桶尚未验收。
 
 ## 1. 确认开通并设置费用提醒
 1. 登录[腾讯云控制台](https://console.cloud.tencent.com/)，搜索「对象存储」，进入 COS。若提示开通，按页面提示开通，已能进入存储桶列表就跳过。
@@ -40,7 +40,7 @@
 ## 7. 给桶加上强制防覆盖规则
 1. 进入新桶的「权限管理 → Policy 权限设置 → 策略语法」（页签名称以控制台实际显示为准）。若已有其他人的策略，先核对是否选错桶，不覆盖原策略。
 2. 替换文末第二份 JSON 的占位符，核对两处授权对象都指向同一个子用户，粘贴并保存。主账号与其他用户不在此规则内。
-3. 简单上传、发起分块、完成分块都必须带 `x-cos-forbid-overwrite: true`。缺头或值不是字符串 `true` 时，即使文件名全新也要拒绝。单块上传不加这项条件。
+3. 简单上传、发起分块、完成分块都必须带 `x-cos-forbid-overwrite: true`。缺头或值不是字符串 `true` 时，即使文件名全新也要拒绝。上传单块（UploadPart）不带此头，也不加这项条件。
 
 ## 8. 生成密钥（只由你本人点击）
 1. 代操作人先停止查看和操作页面，全程不读取、不保存、不截图。若第 5 步已生成并保管好一对密钥，跳过本步。
@@ -48,11 +48,11 @@
 3. 立即把 `SecretId` 和 `SecretKey` 成对保存到自己的密码管理器，再关闭窗口。[完整的 SecretKey 只在创建时显示一次](https://cloud.tencent.com/document/product/598/37140)。不截图，不发给任何人。
 
 ## 9. 连接工作台并测试
-以下按开发方案写，按钮和提示以实际界面为准。
+请在可信设备上操作。测试连接会保留少量测试文件，读回会产生下载流量。
 
 1. 打开[本机预览](http://127.0.0.1:8765)，进入「设置 → 云端存储」。自己填完整桶名、地域代码、SecretId、SecretKey。桶名不填网址或目录。
 2. 点「测试连接」。工作台先读目录，等你确认后才在 `ssorcon/test/` 新建专用测试文件并读回比对，检查漏传防覆盖头、传假值和同名写入均被拒绝。
-3. 通过后点「保存」。只有首次确认目录为空并征得你同意才建库。测试失败依次检查四项是否填全、桶名和地域、授权和设备时间、网络和跨域规则，不把读取失败当作空库。
+3. 通过后点「保存」。目录首次为空时，另外点「确认建库」并同意才创建空目录。未连接时的暂存内容不迁入。测试失败依次检查四项是否填全、桶名和地域、授权和设备时间、网络和跨域规则，不把读取失败当作空库。
 4. 本机测完，在本机页点「忘记密钥」，再回桶的跨域设置删除本机规则。
 5. 接云版发布后打开[正式工作台](https://spardaa.github.io/copy-style-gen/)，重新填写、测试并保存。第二台设备首次使用也要填一次，连同一个桶，核对条目数量和一份原件。
 
@@ -82,6 +82,7 @@
 **使用边界**　浏览器本地存储不是加密保险箱，同一 Pages 主机不同路径下的脚本也可能读到密钥。页面密码只挡界面，跨域规则不能代替登录保护。[腾讯云建议前端使用临时密钥](https://cloud.tencent.com/document/product/436/11459)。本方案只供本人在可信设备上使用这个权限受限的专用子账号。
 
 ## 安全提醒
+- 腾讯云会[自动禁用超过 90 天未使用的 AccessKey](https://cloud.tencent.com/announce/detail/2047)。出现授权或设备时间提示时，先去控制台查密钥状态，重新启用或更换，再检查权限和设备时间。
 - 这个密钥能在工作台目录里新建文件，不能覆盖，也不能删除。密钥不进代码仓库，不发给别人，也不要转发带签名的下载链接。
 - 怀疑泄露时，立即到子用户「API 密钥」页禁用旧密钥，检查「更多访问记录」和费用账单，再生成新密钥并逐台更新。
 - 网页没有删除文件的权限。清理只在腾讯云控制台做，先暂停各设备写入，备份并查遍历史目录和未完成任务，只逐个清理确认从未被引用且已放弃的文件，归属不明就保留。
@@ -126,7 +127,7 @@
 | `<主账号的 UIN>` | 同一「账号信息」页的「账号 ID」，与 APPID 分开填 |
 | `<子账号的 UIN>` | 访问管理 → 用户 → 用户列表 → ssorcon-cos → 基本信息 → 账号 ID |
 
-资源按 [COS 策略语法](https://cloud.tencent.com/document/product/436/18023)写 `appid/`。如果资源写法被拒，把两份策略中资源的 `appid/` 换成 [CAM 接口表](https://cloud.tencent.com/document/product/598/69901)所列的 `uid/` 再试，后面仍填 APPID，授权对象里的 `uin/` 不动。
+2026-12-13 控制台实测，访问管理的自定义策略编辑器只接受 [CAM 接口表](https://cloud.tencent.com/document/product/598/69901) 的 `uid/<APPID>`，地域须填实际代码。写 `appid/` 无法提交且无原因提示，地域写 `*` 也被拒。同日实测第 7 步桶策略，资源填 `appid/` 时控制台报「设置Policy失败，参数错误」，改用 `uid/<APPID>` 保存成功，解析出允许和禁止两条语句。两份策略的资源都填 `uid/<APPID>`，斜线后填 APPID。授权对象仍用 `uin/`。
 
 ### 第 6 步 · 子用户自定义策略
 访问管理 → 策略 → 新建自定义策略 → 按策略语法创建 → 空白模板 → 下一步 → 填 `SsorconWorkspaceOnly` 和下方内容 → 完成。再到「用户 → 用户列表 → ssorcon-cos → 授权」关联此策略。
@@ -145,7 +146,7 @@
         "name/cos:GetBucket",
         "name/cos:ListMultipartUploads"
       ],
-      "resource": ["qcs::cos:<地域>:appid/<APPID>:<桶名-APPID>/*"],
+      "resource": ["qcs::cos:<地域>:uid/<APPID>:<桶名-APPID>/*"],
       "condition": {
         "string_like": {
           "cos:prefix": "ssorcon%2F*"
@@ -161,7 +162,7 @@
         "name/cos:ListParts",
         "name/cos:AbortMultipartUpload"
       ],
-      "resource": ["qcs::cos:<地域>:appid/<APPID>:<桶名-APPID>/ssorcon/*"]
+      "resource": ["qcs::cos:<地域>:uid/<APPID>:<桶名-APPID>/ssorcon/*"]
     },
     {
       "effect": "allow",
@@ -170,7 +171,7 @@
         "name/cos:InitiateMultipartUpload",
         "name/cos:CompleteMultipartUpload"
       ],
-      "resource": ["qcs::cos:<地域>:appid/<APPID>:<桶名-APPID>/ssorcon/*"],
+      "resource": ["qcs::cos:<地域>:uid/<APPID>:<桶名-APPID>/ssorcon/*"],
       "condition": {
         "string_equal": {
           "cos:x-cos-forbid-overwrite": "true"
@@ -199,7 +200,7 @@
         "name/cos:InitiateMultipartUpload",
         "name/cos:CompleteMultipartUpload"
       ],
-      "resource": ["qcs::cos:<地域>:appid/<APPID>:<桶名-APPID>/ssorcon/*"],
+      "resource": ["qcs::cos:<地域>:uid/<APPID>:<桶名-APPID>/ssorcon/*"],
       "condition": {
         "string_equal": {
           "cos:x-cos-forbid-overwrite": "true"
@@ -216,7 +217,7 @@
         "name/cos:InitiateMultipartUpload",
         "name/cos:CompleteMultipartUpload"
       ],
-      "resource": ["qcs::cos:<地域>:appid/<APPID>:<桶名-APPID>/ssorcon/*"],
+      "resource": ["qcs::cos:<地域>:uid/<APPID>:<桶名-APPID>/ssorcon/*"],
       "condition": {
         "string_not_equal_if_exist": {
           "cos:x-cos-forbid-overwrite": "true"

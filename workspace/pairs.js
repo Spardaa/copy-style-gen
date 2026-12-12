@@ -17,7 +17,7 @@
       '<span class="field-help" role="status"></span></div>');
     var main = card.querySelector('[data-action="store"]'), edit = card.querySelector('[data-action="editTags"]');
     var view = card.querySelector('[data-action="viewPair"]'), hint = card.querySelector('.pair-actions .field-help');
-    var label = main.querySelector('span'), busy, receipt, resume;
+    var label = main.querySelector('span'), busy, receipt, resume, receipts = Object.create(null);
     var fee = '两种存法都会将标题和正文发给模型打标，可能产生模型费用。';
     function live() { return $('results').contains(card); }
     function reset() {
@@ -27,7 +27,7 @@
       label.textContent = receipt ? '已存入' : '存入积累库';
       edit.hidden = edit.disabled = !!receipt;
       view.hidden = !receipt;
-      hint.textContent = receipt ? '本页暂存，刷新即清空。可在积累库的条目详情中修改标签。' : fee;
+      hint.textContent = receipt ? (ui.sync.cloud ? '已存入云端。' : '本页暂存，刷新即清空。') + '可在积累库的条目详情中修改标签。' : fee;
     }
     function open(direct, button) {
       if (receipt || busy || !live() || button.disabled) return;
@@ -48,7 +48,8 @@
     reset();
 
     async function begin(snap, direct, button) {
-      var data = await ui.ensure();
+      var epoch = ui.epoch(), data = await ui.ensure();
+      if (epoch !== ui.epoch()) return;
       if (!live()) return;
       if (!data) { reset(); hint.textContent = '读取失败，请刷新积累库后重试。'; return; }
       var sync = ui.sync, ids = [W.uid(), W.uid()], op = sync.begin(data,ids);
@@ -82,6 +83,7 @@
       }
       function saved() {
         receipt = ids.slice();
+        if (ui.scope()) receipts[ui.scope()] = receipt;
         if (ui.active(session)) ui.close();
         else dispose();
         if (live()) ui.focus(view);
@@ -111,7 +113,7 @@
         $('sheetFoot').querySelector('[data-do="savePair"]').disabled = status !== 'editable' && status !== 'manual';
       }
       function display(submitted) {
-        if (!live() || closed) return;
+        if (ui.epoch() !== epoch || !live() || closed) return;
         if (!ui.open(session,button)) {
           // 用户已经去做别的事，保留原任务供回来继续，不能挤掉另一个抽屉。
           busy = main.disabled = false;
@@ -121,7 +123,7 @@
           return;
         }
         ui.show('pair','存入积累库','<p class="field-help">生成风格 · ' + (snap.style === 'vivid' ? '显色' : '日常') +
-          '。两条一起保存，仅在本页暂存，刷新即清空。</p>' + V.facts({origin:snap}) +
+          '。两条一起保存' + (sync.cloud ? '到云端。' : '，仅在本页暂存，刷新即清空。') + '</p>' + V.facts({origin:snap}) +
           '<div id="tagState" class="field-help" role="status"></div>' + part('title',snap.title) + part('body',snap.body),
           btn('close','取消') + btn('savePair','保存','cta','','disabled'));
         if (submitted) {
@@ -163,6 +165,7 @@
           if (closed || ticket !== revision) return;
           error = typeof e === 'string' && Object.prototype.hasOwnProperty.call(V.errors,e) ? e : 'service';
         }
+        if (ui.epoch() !== epoch) return;
         if (!live()) {
           if (ui.active(session)) ui.close();
           else dispose();
@@ -182,6 +185,7 @@
         if (!autoSave) { hint.textContent = '待保存'; update(); return; }
         hint.textContent = '登记中…';
         var report = await sync.save(op,change());
+        if (ui.epoch() !== epoch) return;
         if (report.state === 'saved') {
           ui.refresh();
           saved();
@@ -210,6 +214,11 @@
       if (!direct) display(false);
       return recognize(direct);
     }
+    return { live:live, busy:function () { return busy || !!resume; }, reset:function (scope) {
+      receipt = scope && receipts[scope];
+      reset();
+      return live();
+    } };
   }
   W.bindPair = bind;
 })();

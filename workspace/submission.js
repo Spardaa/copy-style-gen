@@ -20,11 +20,16 @@
       } else if (result.state === 'uncertain') {
         foot.innerHTML = '<span role="status">' + (submission.op.cancelRequested ? '取消待确认' : '待确认') +
           '</span>' + btn('check', '重新核对') + btn('later', '先离开') +
+          (result.next.indexOf('cancel') >= 0 ? btn('cancelOp','取消') : '') +
           (result.next.indexOf('retry') >= 0 ? btn('retry', '按原编号重试', 'cta') : '');
       } else {
         foot.innerHTML = '<span role="status">' + (result.state === 'readonly' ? '只读，请刷新' :
           result.state === 'paused' ? '已暂停' : '保存失败') + '</span>' + btn('remote', '取消') +
           (result.next.indexOf('retry') >= 0 ? btn('retry', '重试', 'cta') : '');
+      }
+      if (sync.cloud && ['offline','denied','bucket','corrupt','upgrade','review','mergeRejected'].indexOf(result.error) >= 0) {
+        var prefix = submission.op.plan && result.error === 'denied' && result.state === 'paused' ? '上传或合并被拒。' : '';
+        foot.insertAdjacentHTML('afterbegin','<span class="field-help">' + prefix + W.cos.hint(result.error) + '</span>');
       }
       focus(foot.querySelector('button'));
     }
@@ -58,7 +63,7 @@
         var change = current.op.change;
         if (change.create && change.type === 'dim') note('已添加维度，点「添加值」继续');
         else if (change.create && change.type === 'tag') note('已添加值，可用于录入和筛选');
-        else note('本页暂存');
+        else note(sync.cloud ? '已存入云端' : '本页暂存');
       } else showResult(result);
     }
     function submit(op, change, done) {
@@ -81,7 +86,7 @@
       if ((act === 'cancelOp' || act === 'remote') && (state === 'uploading' || state === 'paused') && op.plan) {
         return settle(Promise.resolve(sync.cancel(op)));
       }
-      if (act === 'cancelOp' && state === 'registering') return settle(Promise.resolve(sync.cancel(op)));
+      if (act === 'cancelOp' && (state === 'registering' || (state === 'uncertain' && op.retryable))) return settle(Promise.resolve(sync.cancel(op)));
       if (act === 'remote' && state !== 'uncertain' && state !== 'registering') return close();
       if (op.result.next.indexOf(act) < 0) return;
       if (act === 'retry') settle(sync.retry(op));

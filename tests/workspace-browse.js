@@ -79,6 +79,47 @@ async function changePhoto(page) {
   }
 }
 
+async function retryPicture(page) {
+  var p=page(), click=p.click;
+  await enter(p);
+  pictures(p);
+  click('match');
+  p.replies.push({ok:false,status:503});
+  p.el('queryFile').files=[{mark:'QQ=='}];
+  p.el('queryFile').onchange();
+  await p.later();
+  assert.match(p.el('tagState').innerHTML,/data-do="recognize"[^>]*>重试</);
+  assert.deepEqual(selected(p.el('draftTags')),[]);
+  click('tag','self');
+  p.replies.push('{"color":["blue"],"style":["daily"]}');
+  click('recognize');await p.later();
+  assert.equal(p.requests.length,2);
+  assert.deepEqual(p.requests[1],p.requests[0]);
+  assert.deepEqual(selected(p.el('draftTags')),['blue','daily','self']);
+  assert.doesNotMatch(p.el('tagState').innerHTML,/>重试</);
+  click('runQuery');
+  assert.match(p.el('browseTools').innerHTML,/自己做的.*蓝色.*日常/);
+  assert.equal(p.items().length,0);
+}
+
+async function mergedFilter(page) {
+  var p=page(),ids=grids(p),remote=p.otherClient();
+  await remote.read();
+  var first=await add(remote,'title','单选',['blue']);
+  var second=await add(remote,'title','合并目标',['green']);
+  await add(remote,'title','无关',['pink']);
+  await enter(p);
+  p.click('tag','blue');
+  assert.deepEqual(ids(),[first]);
+  assert.equal((await remote.save(remote.begin(remote.current()),{type:'tag',id:'blue',target:'green'})).state,'saved');
+  p.click('refresh');await p.later();
+  assert.deepEqual(selected(p.el('browseTools')),['green']);
+  assert.deepEqual(ids(),[second,first]);
+  p.click('tag','green');
+  assert.deepEqual(selected(p.el('browseTools')),[]);
+  assert.equal(ids().length,3);
+}
+
 async function order(page) {
   var p = page(), ids = grids(p), c = p.otherClient(), pick = pictures(p);
   await c.read();
@@ -217,6 +258,8 @@ async function preview(page) {
 
 module.exports = async function (page) {
   await changePhoto(page);
+  await retryPicture(page);
+  await mergedFilter(page);
   await order(page);
   await categories(page);
   await batches(page);

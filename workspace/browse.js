@@ -8,7 +8,7 @@
     var show = ui.show, close = ui.close, focus = ui.focus, refocus = ui.refocus, toggle = ui.toggle, copy = ui.copy;
     var data, tab = 'all', filters = [], filterDraft, chosen = {}, active = 'source';
     var query, previous, reference = W.reference, renderTimer;
-    var listUrls = W.mediaView.urls(sync), mixUrls = W.mediaView.urls(sync);
+    var listUrls = W.mediaView.urls(sync), mixUrls = W.mediaView.urls(sync,listUrls);
 
     function reconcile(next) {
       data = next;
@@ -28,7 +28,7 @@
     function drawList(reveal) {
       var ready = ui.ready();
       clearTimeout(renderTimer);
-      listUrls.clear();
+      if (!sync.fetchBlob) listUrls.clear();
       var list = $('listing'), at = 0;
       $('total').textContent = data.items.length + ' 条';
       $('findBtn').innerHTML = icons.picture + (query ? '换张图' : '以图找参考');
@@ -42,7 +42,9 @@
       $('browseTools').innerHTML = V.tools(data, tab, filters, matches);
       if (!rows.length) {
         var blank = !data.items.length && !filters.length && tab === 'all';
-        list.innerHTML = blank ? (ready ? '<div class="empty"><p class="empty-title">还没有存入素材</p>' +
+        list.innerHTML = blank && ui.trial && ui.trial() && ready ? '<div class="empty"><p class="empty-title">尚未连接云端</p>' +
+          '<p class="field-help">本页暂存，刷新即清空。可到设置连接云端存储。</p>' +
+          btn('cloud','云端存储') + btn('add','暂存素材') + '</div>' : blank ? (ready ? '<div class="empty"><p class="empty-title">还没有存入素材</p>' +
           btn('add', '存入第一条') + '</div>' : '') : '<div class="empty"><p class="empty-title">这里还没有匹配的素材</p>' +
           btn('reset', '查看全部') + '</div>';
         return;
@@ -71,6 +73,9 @@
       if (!chosen[active]) active = chosen.source ? 'source' : 'template';
       var hidden = (window.innerWidth < 780 && mode !== 'peek') || library.hidden;
       var view = V.preview(data, chosen, icons, hidden ? {
+        image:mixUrls.image && function (meta,attrs) {
+          return meta.role === 'source' ? '' : mixUrls.image(meta,attrs);
+        },
         get: function (meta) { return meta && meta.role !== 'source' ? mixUrls.get(meta) : ''; }
       } : mixUrls, active, query);
       if (onlyVisual && $('mixVisual')) $('mixVisual').innerHTML = view.frame;
@@ -171,7 +176,14 @@
       chosen: function (a) { return chosen[C.slot(a.kind)] === a.id; },
       addKind: function () { return tab === 'all' ? 'image' : tab; },
       reset: reset, applyFilter: applyFilter, clearDraft: function () { filterDraft = null; },
-      urls: mixUrls
+      hide:function () { clearTimeout(renderTimer); listUrls.clear(); mixUrls.clear(); },
+      dispose:function () {
+        clearTimeout(renderTimer);
+        reference.release(query);
+        mixUrls.clear();
+        listUrls.clear();
+      },
+      thumbnails:listUrls, urls: mixUrls
     };
   };
 })();

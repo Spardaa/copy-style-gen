@@ -475,7 +475,7 @@ textarea.control { resize: vertical; min-height: 72px; }
 
 .page-foot { max-width: var(--w-page); margin: 0 auto; padding: 0 var(--pad-page) 32px; font-size: var(--fs-caption); letter-spacing: 0.02em; color: var(--muted); }
 /* ============================================================
-   设置抽屉：模型接口 / 词库状态 / 关于
+   设置抽屉：模型接口 / 词库状态 / 云端存储 / 关于
    ============================================================ */
 .drawer { position: fixed; inset: 0; z-index: 50; }
 .drawer-backdrop { position: absolute; inset: 0; background: var(--scrim); animation: fade var(--t-enter) var(--ease-out) both; }
@@ -918,6 +918,18 @@ button.play { padding:0; cursor:pointer }
   .brand { gap:6px }
   .catalog-head .count { display:block; margin-left:0 }
 }
+.cloud-tools { border-top:1px solid var(--border); margin-top:22px; padding-top:18px }
+#pane-cloud .pane-actions:empty { display:none }
+#pane-cloud .pane-actions { align-items:center }
+#cosMessage, #cosHistory { overflow-wrap:anywhere }
+#cosHistory .control { margin:8px 0 }
+#cosHistory .ghost-btn, #cosHistory .cta { margin:8px 8px 0 0 }
+@media(max-width:470px) {
+  #settingsModal .tabs { justify-content:space-between; padding:0 12px; gap:0 }
+  #settingsModal .tab { padding-inline:5px; font-size:var(--fs-small); white-space:nowrap }
+  #settingsModal .tab::after { left:5px; right:5px }
+  #pane-cloud input { font-size:16px }
+}
 </style>
 </head>
 <body data-page="studio">
@@ -1126,7 +1138,7 @@ button.play { padding:0; cursor:pointer }
   </section>
 </div>
 <div role="status" id="notice" hidden></div>
-<!-- 设置抽屉：模型接口 / 词库状态 / 关于 -->
+<!-- 设置抽屉：模型接口 / 词库状态 / 云端存储 / 关于 -->
 <div class="drawer" id="settingsModal" hidden>
   <div class="drawer-backdrop" data-close></div>
   <section class="drawer-card" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
@@ -1139,6 +1151,7 @@ button.play { padding:0; cursor:pointer }
     <div class="tabs" role="tablist" aria-label="设置分区">
       <button type="button" class="tab" role="tab" id="tab-api" aria-controls="pane-api" aria-selected="true" data-tab="api">模型接口</button>
       <button type="button" class="tab" role="tab" id="tab-lib" aria-controls="pane-lib" aria-selected="false" data-tab="lib" tabindex="-1">词库状态</button>
+      <button type="button" class="tab" role="tab" id="tab-cloud" aria-controls="pane-cloud" aria-selected="false" data-tab="cloud" tabindex="-1">云端存储</button>
       <button type="button" class="tab" role="tab" id="tab-about" aria-controls="pane-about" aria-selected="false" data-tab="about" tabindex="-1">关于</button>
     </div>
     <div class="drawer-body">
@@ -1225,6 +1238,46 @@ button.play { padding:0; cursor:pointer }
         </div>
       </div>
 
+      <div class="pane" id="pane-cloud" role="tabpanel" aria-labelledby="tab-cloud" hidden>
+        <h3 class="card-title">腾讯云 COS</h3>
+        <p class="field-help">请使用私有桶和专用子账号。只有点保存后，这台设备的浏览器才会记住密钥。请只在可信设备上使用。</p>
+        <div class="field">
+          <label class="field-label" for="cosBucket">完整桶名</label>
+          <input class="control" id="cosBucket" placeholder="桶名-APPID" autocomplete="off" autocapitalize="none" spellcheck="false">
+        </div>
+        <div class="field">
+          <label class="field-label" for="cosRegion">地域代码</label>
+          <input class="control" id="cosRegion" placeholder="填写桶概览中的地域代码" autocomplete="off" autocapitalize="none" spellcheck="false">
+        </div>
+        <div class="field">
+          <label class="field-label" for="cosSecretId">SecretId</label>
+          <input class="control" id="cosSecretId" type="password" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="field">
+          <label class="field-label" for="cosSecretKey">SecretKey</label>
+          <input class="control" id="cosSecretKey" type="password" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="pane-actions">
+          <button type="button" class="ghost-btn" id="cosTest">测试连接</button>
+          <button type="button" class="cta" id="cosSave" disabled>保存</button>
+          <button type="button" class="ghost-btn" id="cosDisconnect" disabled>断开连接</button>
+          <button type="button" class="mini-action" id="cosForget">忘记密钥</button>
+        </div>
+        <p class="field-help" role="status" id="cosMessage">未连接。本页暂存，刷新即清空。</p>
+        <div class="pane-actions">
+          <button type="button" class="ghost-btn" id="cosReconnect" hidden>重新连接</button>
+          <button type="button" class="cta" id="cosInitialize" hidden>确认建库</button>
+        </div>
+        <section class="cloud-tools" aria-label="目录与文件">
+          <h3 class="card-title">目录与文件</h3>
+          <div class="pane-actions">
+            <button type="button" class="ghost-btn" id="cosInventory" disabled>未登记文件</button>
+            <button type="button" class="ghost-btn" id="cosRestore" disabled>恢复历史目录</button>
+          </div>
+          <div id="cosHistory" class="field-help" aria-live="polite"></div>
+        </section>
+      </div>
+
       <div class="pane" id="pane-about" role="tabpanel" aria-labelledby="tab-about" hidden>
         <img class="pane-logo logo-pink" src="ssorcon-logo.png" alt="Ssorcon" width="835" height="550">
         <img class="pane-logo logo-blue" src="ssorcon-logo-blue.png" alt="Ssorcon" width="622" height="420">
@@ -1240,7 +1293,7 @@ button.play { padding:0; cursor:pointer }
         <p class="pane-note"><strong>热梗联网：</strong>打开「融入热梗」后，生成前会通过 DeepSeek 联网搜一轮最近的热梗（多一次模型请求，结果缓存 24 小时）；每条文案都会带上一个梗（标题或正文里出现梗的原词），各条尽量不重复。梗只借语气，不带任何产品信息。</p>
         <p class="pane-note"><strong>实用场景：</strong>打开后，每条文案围绕一个真实的戴用场景来写（早八通勤、上课、约会、拍照、妆容搭配等）：谁、在什么时候、做什么事，它在这个场景里解决了什么。佩戴感受仍只写资料里给了的。</p>
         <dl class="pane-kv">
-          <dt>数据存放</dt><dd>API Key、固定卖点与词库只存在你的浏览器里；Key 只在请求时发给你填的模型接口。工坊图片和积累库试用内容只在本页暂存，刷新即清空。</dd>
+          <dt>数据存放</dt><dd>API Key、固定卖点与词库只存在你的浏览器里；Key 只在请求时发给你填的模型接口。工坊图片与未连接时的试用内容仅在本页暂存。云密钥单独保存在当前浏览器，连接后明确保存的积累库内容写入私有桶。</dd>
           <dt>版本</dt><dd>2026.12.13</dd>
         </dl>
       </div>

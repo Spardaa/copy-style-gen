@@ -121,7 +121,7 @@
     async function recover(result) {
       var e = entry = drafts[result.kind] = { kind: result.kind, id: result.op.itemIds[0],
         op: result.op, draft: W.draft(ui.data(),api.tag,tagView), asset: result.asset, recovered: true,
-        filename: '已上传原件', name: V.kinds[result.kind], busy: true, message: '核对原件和缺件中…' };
+        filename: result.op.hasSource ? '已上传原件' : '已核对原件，保存时补传缺块', name: V.kinds[result.kind], busy: true, message: '核对原件和缺件中…' };
       op = e.op;
       add(e.kind);
       var job = e.job = {};

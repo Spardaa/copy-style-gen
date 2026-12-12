@@ -73,8 +73,9 @@
   var settingsTabs = [
     { tab: $('tab-api'), pane: $('pane-api') },
     { tab: $('tab-lib'), pane: $('pane-lib') },
+    { tab: $('tab-cloud'), pane: $('pane-cloud') },
     { tab: $('tab-about'), pane: $('pane-about') }
-  ];
+  ].filter(function (entry) { return entry.tab && entry.pane; });
   var activeTab = 0;
   var settingsTrigger, resumeWorkspace, initialModules;
   var previousOverflow;
@@ -348,6 +349,8 @@
   // ---- 设置抽屉 ----
   function selectTab(index) {
     activeTab = index;
+    var scroll = drawer.querySelector('.drawer-body');
+    if (scroll) scroll.scrollTop = 0;
     settingsTabs.forEach(function (entry, i) {
       var selected = i === index;
       entry.tab.setAttribute('aria-selected', selected ? 'true' : 'false');
@@ -355,6 +358,7 @@
       entry.pane.hidden = !selected;
     });
     if (!settingsTabs[1].pane.hidden) renderLibPanel();
+    if (workspace && workspace.showCloud && settingsTabs[index].tab === $('tab-cloud')) workspace.showCloud();
   }
 
   // 自动提示时只放行模块页签。若抽屉会压住页签，就从页签下方开始。
@@ -364,12 +368,19 @@
     var last = initialModules[initialModules.length - 1].getBoundingClientRect();
     card.style.top = last.right > window.innerWidth - card.offsetWidth ? Math.ceil(last.bottom) + 'px' : '';
   }
+  function fitSettingsViewport() {
+    var view = window.visualViewport;
+    if (!view || view.scale !== 1 || drawer.hidden) return;
+    drawer.style.top = view.offsetTop + 'px';
+    drawer.style.height = view.height + 'px';
+  }
   function openSettings(trigger, index, initial) {
     if ($('sheet') && !$('sheet').hidden && window.Workspace) return;
     if ($('initialSetupHint')) $('initialSetupHint').hidden = !initial;
     settingsTrigger = trigger || document.activeElement;
     previousOverflow = document.body.style.overflow;
     drawer.hidden = false;
+    fitSettingsViewport();
     document.body.style.overflow = 'hidden';
     if (initial && window.Workspace) {
       var modules = document.querySelectorAll('.modules [data-go]');
@@ -387,6 +398,8 @@
 
   function closeSettings() {
     drawer.hidden = true;
+    if (drawer.style) drawer.style.top = drawer.style.height = '';
+    if (workspace && workspace.hideSettings) workspace.hideSettings();
     if (initialModules) {
       initialModules = null;
       window.removeEventListener('resize', fitInitialSettings);
@@ -406,6 +419,7 @@
     if (!target || target === document.body || (target === $('setupGo') && $('setupCallout').hidden)) {
       target = $('settingsBtn');
     }
+    if (target.isConnected === false) target = $('libraryState').querySelector('[data-do="cloud"]') || $('settingsBtn');
     target.focus();
   }
 
@@ -436,6 +450,10 @@
   }
 
   function bindSettingsDrawer() {
+    if (window.visualViewport && window.visualViewport.addEventListener) {
+      window.visualViewport.addEventListener('resize',fitSettingsViewport);
+      window.visualViewport.addEventListener('scroll',fitSettingsViewport);
+    }
     $('settingsBtn').addEventListener('click', function () { openSettings(this, activeTab); });
     $('apiStatus').addEventListener('click', function () { openSettings(this, 0); });
     $('setupGo').addEventListener('click', function () { openSettings(this, 0); });
@@ -1645,6 +1663,16 @@
     if (window.Workspace && window.Workspace.mount) {
       workspace = window.Workspace.mount({
         icons: ICONS, copy: copyText,
+        cloud: {
+          read: function () { return localStorage.getItem('ssorcon.cos.config'); },
+          write: function (raw) {
+            if (raw == null) localStorage.removeItem('ssorcon.cos.config');
+            else localStorage.setItem('ssorcon.cos.config',raw);
+          },
+          open: function (trigger) { openSettings(trigger,2); },
+          close: closeSettings,
+          detach: function () { resumeWorkspace = null; previousOverflow = ''; }
+        },
         dismissSetup: function (button) {
           if (!initialModules || initialModules.indexOf(button) < 0) return;
           settingsTrigger = button;

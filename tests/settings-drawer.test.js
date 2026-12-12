@@ -97,8 +97,8 @@ function setup(savedKey, locked, withTransitions, width) {
   }
   [
     'appWrap', 'settingsBtn', 'apiStatus', 'apiStatusText', 'setupCallout', 'setupGo',
-    'settingsModal', 'settingsClose', 'initialSetupHint', 'setupLater', 'tab-api', 'tab-lib', 'tab-about',
-    'pane-api', 'pane-lib', 'pane-about', 'baseUrl', 'apiKey', 'model',
+    'settingsModal', 'settingsClose', 'initialSetupHint', 'setupLater', 'tab-api', 'tab-lib', 'tab-cloud', 'tab-about',
+    'pane-api', 'pane-lib', 'pane-cloud', 'pane-about', 'baseUrl', 'apiKey', 'model',
     'styleSeg', 'styleNote', 'count', 'genBtn', 'genBtnLabel', 'tempVal',
     'temperature', 'copyAllBtn', 'libRefresh', 'libReset', 'libCat', 'libOnlyCand', 'actionRow', 'sceneToggle',
     'visionModel', 'fixedVivid', 'fixedDaily', 'imagePick', 'imageFile', 'imageElements', 'imageRedo'
@@ -116,16 +116,16 @@ function setup(savedKey, locked, withTransitions, width) {
     if (selector === '.drawer-backdrop') return backdrop;
   };
   ids.settingsModal.querySelectorAll = function () {
-    var controls = [ids.settingsClose, ids['tab-api'], ids['tab-lib'], ids['tab-about']];
+    var controls = [ids.settingsClose, ids['tab-api'], ids['tab-lib'], ids['tab-cloud'], ids['tab-about']];
     if (!ids['pane-api'].hidden && !ids.initialSetupHint.hidden) controls.push(ids.setupLater);
     return ids['pane-api'].hidden ? controls : controls.concat([ids.baseUrl, ids.apiKey, ids.model, ids.visionModel, ids.fixedVivid, ids.fixedDaily]);
   };
   ids.settingsModal.hidden = true;
   ids.initialSetupHint.hidden = true;
-  ids['pane-lib'].hidden = true;
+  ids['pane-lib'].hidden = ids['pane-cloud'].hidden = true;
   ids['pane-about'].hidden = true;
   ids['tab-lib'].tabIndex = -1;
-  ids['tab-about'].tabIndex = -1;
+  ids['tab-about'].tabIndex = ids['tab-cloud'].tabIndex = -1;
   ids.appWrap.style.display = locked ? 'none' : '';
 
   var storage = { apiKey: savedKey, style: 'sakura_red' };
@@ -215,6 +215,16 @@ assert.strictEqual(ids['tab-api'].tabIndex, -1);
 assert.strictEqual(ids['pane-lib'].hidden, false);
 assert.strictEqual(ids['pane-api'].hidden, true);
 
+assert.deepStrictEqual(Array.from(page.matchAll(/id="tab-([a-z]+)"/g),m=>m[1]),['api','lib','cloud','about']);
+press(ids['tab-lib'],'ArrowRight');
+assert.strictEqual(doc.activeElement,ids['tab-cloud']);
+assert.strictEqual(ids['pane-cloud'].hidden,false);
+assert.strictEqual(ids['tab-cloud'].tabIndex,0);
+press(ids['tab-cloud'],'ArrowRight');
+assert.strictEqual(doc.activeElement,ids['tab-about']);
+press(ids['tab-about'],'ArrowRight');
+assert.strictEqual(doc.activeElement,ids['tab-api']);
+press(ids['tab-api'],'ArrowRight');
 press(ids['tab-lib'], 'ArrowLeft');
 press(ids['tab-api'], 'ArrowLeft');
 assert.strictEqual(doc.activeElement, ids['tab-about'], '向左应从首个标签绕回末尾');

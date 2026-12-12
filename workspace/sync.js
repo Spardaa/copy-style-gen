@@ -47,7 +47,10 @@
     cancelled: [], failed: ['retry','cancel'], readonly: ['refresh'], disconnected: ['refresh']
   };
   function client(store, notify, interval) {
-    var data = null, highest = -1, readonly = false, readNumber = 0, reading, review;
+    var data = null, highest = -1, readonly = false, readNumber = 0, reading, review, reviewed, author, evidence;
+    function category(error,fallback) {
+      return store.cloud && ['offline','denied','bucket','empty','sdk','disconnected','storage','badConfig','config'].indexOf(error) >= 0 ? error : fallback;
+    }
     function begin(base, itemIds, files, reading, existingId) {
       files = files || [];
       var op = { base: base, attempt: 0, clashes: 0, operationId: existingId || W.uid(),
@@ -62,7 +65,10 @@
       // 核对重读可能修正了同版中此前不相符的原件信息，不能回退更高版本。
       if (name === 'saved' && op.registered && op.base.version === highest) data = op.base;
       var next = actions[name].slice();
-      if (name === 'uncertain' && op.retryable) next.push('retry');
+      if (name === 'uncertain' && op.retryable) {
+        next.push('retry');
+        if (store.cloud) next.push('cancel');
+      }
       if (name === 'readonly' && error === 'corrupt') next.push('restore');
       if (name === 'saved' && op.restore) next = ['review'];
       if (op.read && name === 'failed') next = ['refresh'];
@@ -82,6 +88,7 @@
     async function head() {
       var list = await store.list(0, 1);
       if (!list.length || list[0] < highest) list = await store.list(0, 1);
+      if (!list.length && store.empty && store.empty() && highest < 0) throw 'empty';
       if (!list.length || list[0] < highest) throw 'stale';
       return list[0];
     }
@@ -89,12 +96,22 @@
       var v = await head(), d = await store.get(v);
       if (readTicket && readTicket !== readNumber) throw 'stale';
       if (v < highest) throw 'stale';
+      if (store.cloud && !C.valid(d,v) && !(d && d.format > 1)) {
+        // 同一路径绕过缓存复查，拒读或超时不能提供恢复入口。
+        d = await store.get(v);
+        if ((readTicket && readTicket !== readNumber) || v < highest) throw 'stale';
+      }
+      if (store.cloud && data && data.version === v && C.valid(d,v) && !C.same(data,d)) throw 'stale';
       if (!C.valid(d, v)) {
         highest = v;
         readonly = d && d.format > 1 ? 'upgrade' : 'corrupt';
         throw readonly;
       }
       accept(d);
+      if (store.cloud && d.restoredFrom != null && reviewed !== d.operation) {
+        review = d;
+        readonly = 'review';
+      }
       return d;
     }
     async function read() {
@@ -104,16 +121,21 @@
       try {
         op.base = await latest(ticket);
         if (ticket !== readNumber) return op.result.state === 'cancelled' ? op.result : state(op, 'cancelled');
+        if (review && op.base.version > review.version) review = null;
         if (review) return state(op, 'readonly', 'review');
         if (readonly && op.base.version === highest) readonly = false;
         return state(op, op.operationId ? 'ready' : 'readonly', op.operationId ? null : 'random');
       } catch (e) {
         if (ticket !== readNumber) return op.result.state === 'cancelled' ? op.result : state(op, 'cancelled');
+        if (store.cloud && ['corrupt','upgrade'].indexOf(e) < 0) {
+          return state(op,'failed',category(e,'unknown'));
+        }
         if (readonly) return state(op, 'readonly', readonly);
         return state(op, e === 'offline' ? 'disconnected' : 'failed', e === 'denied' ? 'denied' : 'read');
       }
     }
     async function history() {
+      if (store.history) return store.history();
       var page, all = [];
       do {
         page = await store.list(all.length, 1000);
@@ -121,9 +143,9 @@
       } while (page.length === 1000);
       return all;
     }
-    function uncertain(op, retryable) {
+    function uncertain(op, retryable, reason) {
       op.retryable = !!retryable;
-      return state(op, 'uncertain', 'verify');
+      return state(op, 'uncertain', category(reason || op.writeError,'verify'));
     }
     function cancelled(op) { return state(op, op.completeFile || op.hasSource ? 'unregistered' : 'cancelled'); }
     function cancel(op) {
@@ -166,19 +188,37 @@
       } catch (error) {
         if (ticket !== op.attempt) return op.result;
         // 只有存储明确返回 missing 才算缺失。权限、网络、仍在合并等均不能据此取消或重发。
-        if (error !== 'missing' || !checking) return uncertain(op);
+        if (error !== 'missing' || !checking) return uncertain(op,false,error === 'missing' ? op.writeError : error);
         try {
-          var newest = await latest();
+          var newest, top;
+          if (store.cloud && op.restore) {
+            top = await head();
+            if (top >= target.version) found = await store.get(target.version);
+            else {
+              if (top !== op.restore || await store.get(op.restore) !== null ||
+                  !C.same(await store.get(op.base.version),op.base)) return uncertain(op);
+              if (await store.files.verify(op.base) !== op.evidence) return uncertain(op);
+              newest = op.base;
+            }
+          } else {
+            newest = await latest();
+            // 两次读取之间有人占号。先精读原目标，下面统一认领或进入 prepare 比较冲突。
+            if (newest.version >= target.version) {
+              found = newest.version === target.version ? newest : await store.get(target.version);
+            }
+          }
           if (ticket !== op.attempt) return op.result;
-          if (op.plan && newest.operations[op.operationId]) return transfers.recognized(op,newest);
-          if (newest.operations[op.operationId] || newest.version >= target.version) return uncertain(op);
-          await new Promise(function (done) { setTimeout(done, interval == null ? 600 : interval); });
-          if (ticket !== op.attempt) return op.result;
-          try { found = await store.get(target.version); }
-          catch (second) {
+          if (found === undefined) {
+            if (op.plan && newest.operations[op.operationId]) return transfers.recognized(op,newest);
+            if (newest.operations[op.operationId]) return uncertain(op);
+            await new Promise(function (done) { setTimeout(done, interval == null ? 600 : interval); });
             if (ticket !== op.attempt) return op.result;
-            if (second !== 'missing' || highest >= target.version) return uncertain(op);
-            return op.cancelRequested ? cancelled(op) : uncertain(op, true);
+            try { found = await store.get(target.version); }
+            catch (second) {
+              if (ticket !== op.attempt) return op.result;
+              if (second !== 'missing' || highest >= target.version) return uncertain(op,false,second);
+              return op.cancelRequested ? cancelled(op) : uncertain(op, true);
+            }
           }
         } catch (e) { return ticket === op.attempt ? uncertain(op) : op.result; }
       }
@@ -186,7 +226,7 @@
       if (!C.valid(found, target.version)) return uncertain(op);
       if (found.operation === op.operationId) {
         // 同一原件被另一端从盘点找回且抢先建版时，以读回的登记为准。
-        if (op.plan && op.occupied) {
+        if (op.plan && op.occupied && !store.cloud) {
           accept(found);
           return transfers.recognized(op,found);
         }
@@ -195,6 +235,8 @@
         if (op.restore) {
           readonly = 'review';
           review = found;
+          author = found.operation;
+          evidence = op.evidence;
         }
         return state(op, 'saved');
       }
@@ -208,12 +250,14 @@
     async function write(op, ticket) {
       var target = op.target;
       op.occupied = false;
+      op.writeError = null;
       try { await store.create(target.version, target); }
-      catch (e) { if (ticket === op.attempt) op.occupied = e === 409; }
+      catch (e) { if (ticket === op.attempt) { op.occupied = e === 409; op.writeError = category(e,null); } }
       if (ticket !== op.attempt) return op.result;
       return verify(op, ticket, false);
     }
     function stamp(op, d, parent) {
+      if (!op.restore) delete d.restoredFrom;
       d.parent = parent;
       d.version = parent + 1;
       d.operation = op.operationId;
@@ -227,7 +271,7 @@
         if (ticket !== op.attempt) return op.result;
         if (op.target) return uncertain(op);
         if (readonly) return state(op, 'readonly', readonly);
-        return state(op, op.completeFile ? 'unregistered' : 'failed', 'read');
+        return state(op, op.completeFile ? 'unregistered' : 'failed', category(e,'read'));
       }
       if (ticket !== op.attempt) return op.result;
       if (d.operations[op.operationId]) return op.plan ? transfers.recognized(op,d) : uncertain(op);
@@ -297,7 +341,8 @@
       try {
         var good = await store.get(version);
         if (!C.valid(good, version)) throw 'invalid';
-        if (good.items.some(function (item) {
+        if (store.files && store.files.verify) await store.files.verify(good);
+        else if (good.items.some(function (item) {
           return item.files && Object.keys(item.files).some(function (k) { return !store.files || !store.files.blob(item.files[k]); });
         })) throw 'invalid';
         op.base = good;
@@ -315,6 +360,13 @@
         var v = await head();
         if (ticket !== op.attempt) return op.result;
         if (v !== op.restore || readonly !== 'corrupt') return state(op, 'conflict', null, { before: op.restore, remote: v });
+        if (store.cloud) {
+          if (!C.same(await store.get(op.base.version),op.base)) throw 'verify';
+          op.evidence = await store.files.verify(op.base,true);
+          var now = await head();
+          if (ticket !== op.attempt) return op.result;
+          if (now !== v) return state(op,'conflict',null,{before:v,remote:now});
+        }
         var d = C.copy(op.base);
         d.restoredFrom = d.version;
         stamp(op, d, v);
@@ -322,14 +374,32 @@
       } catch (e) { return ticket === op.attempt ? state(op, 'readonly', 'read') : op.result; }
     }
     async function reviewRestore(other) {
-      if (!review || other === api) return false;
+      if (store.cloud || !review || other === api) return false;
       var check = await other.read();
       if (check.state !== 'ready' || !C.same(review, other.current())) return false;
       review = null;
       readonly = false;
       return true;
     }
-    var api = { current: function () { return data; }, read: read, cancelRead: function () {
+    // 复查码只在独立重读并核实所有引用后显示。写恢复版的会话不能给自己出码。
+    async function audit(code) {
+      var expected = review;
+      if (!store.cloud || !expected || (!code && expected.operation === author)) throw 'review';
+      var found = await latest();
+      if (!C.same(expected,found)) throw 'review';
+      var currentEvidence = await store.files.verify(found);
+      if (author === found.operation && currentEvidence !== evidence) throw 'review';
+      if (await head() !== expected.version || !C.same(expected,review)) throw 'review';
+      var value = window.COS.util.md5(JSON.stringify(found) + currentEvidence).slice(0,10);
+      if (!code) return value;
+      if (code !== value) throw 'review';
+      reviewed = found.operation;
+      readonly = false;
+      review = null;
+      return true;
+    }
+    var api = { cloud:!!store.cloud, audit:audit, highest:function () { return highest; },
+      locked:function () { return readonly; }, current: function () { return data; }, read: read, cancelRead: function () {
       return reading && cancel(reading);
     }, begin: begin, save: save, check: check, reviewRestore: reviewRestore,
       retry: retry, cancel: cancel, progress: progress, history: history, restore: restore, confirmRestore: confirmRestore };

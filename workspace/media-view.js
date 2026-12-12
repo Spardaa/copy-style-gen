@@ -10,6 +10,7 @@
     var src = meta && urls && urls.get(meta);
     var img = src ? '<img class="art" alt="' + safe(a.name) + '" src="' + safe(src) + '"' + (!full ? ' loading="lazy"' : '') + '>' :
       '<span class="art video-placeholder">' + (video ? '视频' : '图片暂不可用') + '</span>';
+    if (meta && urls && urls.image) img = urls.image(meta,'class="art" alt="' + safe(a.name) + '"');
     if (!video) return img;
     if (!playable(a)) return img + (full ? '<span class="tile-kind">仅可下载原件</span>' : '');
     if (!full) return img + '<span class="play">' + play + '</span>';
@@ -37,23 +38,76 @@
       tab('source') + tab('template') + '<span class="grow"></span>' +
       btn('drop',icons.x,'icon-btn remove-item',key,'aria-label="移出' + (key === 'source' ? '原片' : '成品模版') + '"') + '</div>';
   }
-  function urlSet(sync) {
-    var urls = {}, player, copyNumber = 0;
+  var imageNumber = 0;
+  function urlSet(sync,thumbs) {
+    var urls = {}, player, copyNumber = 0, generation = 0, fetching = {};
+    var requests = {};
+    function shared(meta) {
+      return thumbs && sync.fetchBlob && (meta.role === 'thumb' || meta.role === 'cover');
+    }
+    function obtain(meta) {
+      if (shared(meta)) return thumbs.obtain(meta);
+      var current = generation;
+      if (!sync.fetchBlob) return Promise.resolve(sync.blob(meta));
+      if (!fetching[meta.id]) {
+        var controller = typeof AbortController === 'function' && new AbortController();
+        if (controller) requests[meta.id] = controller;
+        fetching[meta.id] = sync.fetchBlob(meta,controller && controller.signal).then(function (blob) {
+          if (generation === current) delete requests[meta.id];
+          if (generation !== current) throw 'cancelled';
+          return blob;
+        },function () {
+          if (generation === current) { delete requests[meta.id]; delete fetching[meta.id]; }
+          throw 'read';
+        });
+      }
+      return fetching[meta.id];
+    }
+    function image(meta,attrs) {
+      if (shared(meta)) return thumbs.image(meta,attrs);
+      var key = 'cos-img-' + (++imageNumber), current = generation;
+      obtain(meta).then(function (blob) {
+        var node = document.getElementById(key);
+        if (current !== generation || !node) return;
+        if (!urls[meta.id]) urls[meta.id] = M.url(blob);
+        node.src = urls[meta.id];
+      }).catch(function () {
+        var node = document.getElementById(key);
+        if (current === generation && node) node.alt = '取回失败，请刷新重试';
+      });
+      return '<img id="' + key + '" ' + attrs + '>';
+    }
     function get(meta) {
-      if (!meta) return '';
+      if (!meta || sync.fetchBlob) return '';
       try {
         if (!urls[meta.id]) urls[meta.id] = M.url(sync.blob(meta));
         return urls[meta.id];
       } catch (e) { return ''; }
     }
     function clear() {
+      generation++;
+      Object.keys(requests).forEach(function (id) { requests[id].abort(); });
+      requests = {};
+      fetching = {};
       copyNumber++;
       if (player) { M.release(player); player = null; }
       Object.keys(urls).forEach(function (id) { URL.revokeObjectURL(urls[id]); });
       urls = {};
     }
-    function start(a, button, note) {
-      var src = get(playable(a));
+    async function start(a, button, note) {
+      var meta = playable(a), src = get(meta), current = generation;
+      if (sync.fetchBlob && meta && !button.disabled) {
+        button.disabled = true;
+        try {
+          var blob = await obtain(meta);
+          if (current !== generation) return;
+          src = urls[meta.id] = M.url(blob);
+        } catch (e) {
+          if (current !== generation) return;
+          button.disabled = false;
+          return note('视频取回失败，请检查网络和云端授权后重试。');
+        }
+      }
       if (!src) return note('本机无法播放，请在详情中下载原件');
       var box = button.parentNode;
       if (player) M.release(player);
@@ -70,7 +124,10 @@
     }
     function download(a, cover, note) {
       var meta = cover ? a.files.cover : a.files.source, link = document.createElement('a');
-      var src = get(meta);
+      var src;
+      try { src = sync.download ? sync.download(meta) : get(meta); } catch (e) {}
+      link.referrerPolicy = 'no-referrer';
+      if (sync.download) { link.target = '_blank'; link.rel = 'noopener noreferrer'; }
       if (!src) return note('暂时无法下载，请稍后重试');
       link.href = src;
       var suffix = meta.type.split('/')[1].replace('quicktime','mov');
@@ -86,7 +143,7 @@
       try {
         if (!window.isSecureContext || !navigator.clipboard || !navigator.clipboard.write ||
             typeof ClipboardItem !== 'function') throw 'clipboard';
-        pending = M.png(sync.blob(meta));
+        pending = sync.fetchBlob ? obtain(meta).then(M.png) : M.png(sync.blob(meta));
         pending.catch(function () {});
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': pending })]);
         if (number === copyNumber) { area.textContent = ''; note('已复制'); }
@@ -95,7 +152,7 @@
         area.innerHTML = '设备未允许复制，可保存后使用。' + btn('saveImage',movie(a) ? '保存封面' : '保存图片','mini-action',a.id);
       }
     }
-    return { get: get, clear: clear, play: start, download: download, copy: copy,
+    return { obtain:obtain, get: get, image:sync.fetchBlob && image, clear: clear, play: start, download: download, copy: copy,
       pause: function () { if (player) player.pause(); } };
   }
 
@@ -132,12 +189,14 @@
   function inventory(rows) {
     var labels = { source: '原件', thumb: '小图', cover: '封面', clip: '短预览' };
     return rows.map(function (g) {
-      return '<section class="dim"><h3 class="card-title">' + V.kinds[g.kind] + ' · ' +
-        (g.plan[0].size / 1048576).toFixed(2) + ' MB</h3><p class="field-help">' +
-        safe(new Date(g.created).toLocaleString()) + ' · ' + (g.missing.length ?
+      var size = g.plan[0].size, when = isFinite(g.created) ? new Date(g.created).toLocaleString() : '时间未知';
+      return '<section class="dim"><h3 class="card-title">' + (g.unknown ? '类型未知' : V.kinds[g.kind]) + ' · ' +
+        (isFinite(size) ? (size / 1048576).toFixed(2) + ' MB' : '大小未知') + '</h3><p class="field-help">' +
+        safe(when) + ' · ' + (g.unknown ? '缺件情况未知' : g.missing.length ?
           '缺少' + g.missing.map(function (k) { return labels[k]; }).join('、') : '文件齐全') + '</p>' +
-        (g.pending ? '待核对' : btn('recover','继续登记','label-action',g.operationId)) + '</section>';
-    }).join('') || '<p class="field-help">本页暂无未登记文件。</p>';
+        (g.cloud && !g.pending ? '尚未登记，其他设备的提交状态待核对。' : '') +
+        (g.pending ? '待核对' + (g.reselect ? btn('reselect','重选原件并核对','label-action',g.operationId) : '') : btn('recover','继续登记','label-action',g.operationId)) + '</section>';
+    }).join('') || '<p class="field-help">暂无未登记文件。</p>';
   }
   W.mediaView = { inventory: inventory, urls: urlSet, art: art, detail: detail, visual: visual, input: input, selected: selected, movie: movie };
 })();

@@ -139,17 +139,46 @@
       info.checksum = sums.join('-');
       return info;
     }
+    function matches(op,spec,found) {
+      var sums = op.sums[spec.id];
+      if (!sums && store.present && op.recovered && op.recovered[spec.role] === spec &&
+          found && found.key === spec.key) {
+        // 云端原件的路径含分块摘要，读回或已登记的目录均已核过摘要。
+        sums = op.sums[spec.id] = found.checksum.split('-');
+      }
+      return sameFile(found,metadata(spec,sums || []));
+    }
     async function lookup(spec) {
-      try { return await store.inspect(spec.id); }
+      try { return await store.inspect(spec.id,spec); }
       catch (e) { if (e !== 'missing') throw 'verify'; }
       return null;
     }
+    async function attemptBlock(op,spec,ticket,job) {
+      try { return await job; }
+      catch (e) {
+        if (!api.cloud) throw e;
+        guard(op,ticket);
+        // 发起或发块回信不明时先查完整目标。已合并的文件交由重新核对认领。
+        if (await lookup(spec)) throw 'verify';
+        guard(op,ticket);
+        if (e === 409 || e === 'denied' || e === 'bucket') throw 'verify';
+        await store.checkMissing(spec);
+        throw e;
+      }
+    }
     async function transfer(op, spec, ticket, offset) {
-      var blob = op.payload[spec.role], sums = op.sums[spec.id] || (op.sums[spec.id] = []);
-      var found = await lookup(spec);
+      var blob = op.payload[spec.role], found;
+      if (store.present && op.recovered && spec.checksum) {
+        found = await store.present(spec,op.etags[spec.role]);
+      } else found = await lookup(spec);
       guard(op,ticket);
+      if (blob.remote) {
+        if (!found || !matches(op,spec,found)) throw 'verify';
+        spec.checksum = found.checksum;
+      }
+      var sums = op.sums[spec.id] || (op.sums[spec.id] = []);
       if (!found) {
-        var sent = await store.open(op,spec);
+        var sent = await attemptBlock(op,spec,ticket,store.open(op,spec));
         guard(op,ticket);
         var confirmed = 0;
         sent.forEach(function (sum, index) {
@@ -160,7 +189,7 @@
           if (!sums[i]) sums[i] = await checksum(blob,i);
           guard(op,ticket);
           if (sent[i]) continue;
-          await store.part(op,spec,i,sums[i]);
+          await attemptBlock(op,spec,ticket,store.part(op,spec,i,sums[i]));
           guard(op,ticket);
           confirmed += Math.min(M.block,spec.size - i * M.block);
           op.sentBytes = offset + confirmed;
@@ -170,7 +199,14 @@
         if (confirmed !== spec.size) throw 'verify';
         op.finishing = spec;
         try { await store.finish(op,metadata(spec,sums),blob); }
-        catch (e) { /* 可能已写成，始终查同一个文件。 */ }
+        catch (e) {
+          // 明确拒绝与结果不明分开。409、丢回信和超时仍须精读目标再认领。
+          if (api.cloud && ['denied','bucket','mergeRejected'].indexOf(e) >= 0) {
+            guard(op,ticket);
+            op.finishing = null;
+            throw e;
+          }
+        }
         guard(op,ticket);
         found = await lookup(spec);
         guard(op,ticket);
@@ -188,9 +224,12 @@
       try {
         var d = await latest();
         guard(op,ticket);
+        if (api.cloud && api.locked()) return state(op,'readonly',api.locked());
         if (d.operations[op.operationId]) return recognized(op,d);
         var diff = C.differences(op.base,d,op.change);
         if (diff) return state(op,'conflict',null,diff);
+        if (store.plan) await store.plan(op,ticket);
+        guard(op,ticket);
         var offset = 0;
         for (var i = 0; i < op.plan.length; i++) {
           await transfer(op,op.plan[i],ticket,offset);
@@ -204,6 +243,7 @@
       } catch (e) {
         if (ticket !== op.attempt) return op.result;
         if (op.finishing || e === 'collision' || e === 'verify') return uncertain(op);
+        if (api.cloud && ['offline','denied','bucket','mergeRejected'].indexOf(e) >= 0) return state(op,'paused',e);
         return state(op,'paused',e === 'read' ? 'read' : 'upload');
       }
     }
@@ -211,7 +251,7 @@
       // 找回时另一端可以补标签、改名称和重建缺件。按不可变原件认领，沿用已登记的条目。
       var item = C.byId(d.items,op.itemIds[0]), source = op.plan[0];
       if (!item || item.kind !== op.change.item.kind || !item.files ||
-          !sameFile(item.files.source,metadata(source,op.sums[source.id] || []))) return uncertain(op);
+          !matches(op,source,item.files.source)) return uncertain(op);
       op.registered = item.id;
       op.base = d;
       op.target = op.finishing = null;
@@ -235,7 +275,7 @@
         await store.abort(op);
         var found = await lookup(op.plan[0]);
         if (ticket !== op.attempt) return op.result;
-        if (found && !sameFile(found,metadata(op.plan[0],op.sums[op.fileIds[0]] || []))) return uncertain(op);
+        if (found && !matches(op,op.plan[0],found)) return uncertain(op);
         op.finishing = null;
         return state(op,found ? 'unregistered' : 'cancelled');
       } catch (e) { return ticket === op.attempt ? uncertain(op) : op.result; }
@@ -254,8 +294,12 @@
             found = await lookup(p);
           }
           if (ticket !== op.attempt) return op.result;
-          if (!found) break;
-          if (!sameFile(found,metadata(p,op.sums[p.id] || []))) return uncertain(op);
+          if (!found) {
+            if (store.checkMissing) await store.checkMissing(p);
+            if (ticket !== op.attempt) return op.result;
+            break;
+          }
+          if (!matches(op,p,found)) return uncertain(op);
         }
         op.fileCheck = op.finishing = null;
         if (!op.cancelRequested) return state(op,'paused');
@@ -265,6 +309,22 @@
     }
     async function inventory() {
       var d = await latest(), rows = [], page, offset = 0;
+      if (store.inventory) {
+        if (api.locked()) throw 'verify';
+        var groups = await store.inventory();
+        d = await latest();
+        if (api.locked()) throw 'verify';
+        groups.forEach(function (g) {
+          var item = C.byId(d.items,g.itemId);
+          if (item && item.files && item.files.source.operationId === g.operationId &&
+              g.plan.every(function (p) { return item.files[p.role] && item.files[p.role].key === p.key; })) return;
+          if (item || d.operations[g.operationId]) g.reselect = false;
+          g.cloud = true;
+          g.pending = !!item || g.active || !!d.operations[g.operationId] || g.missing.indexOf('source') >= 0;
+          rows.push(g);
+        });
+        return rows;
+      }
       do {
         page = await store.page(offset,1000);
         page.forEach(function (g) {
@@ -276,29 +336,40 @@
       } while (page.length === 1000);
       return rows;
     }
-    async function recover(group) {
+    async function recover(group,file) {
       var d = await latest(), existing = C.byId(d.items,group.itemId);
+      if (api.cloud && api.locked()) throw 'verify';
       if (existing) {
         if (!d.operations[group.operationId] || existing.kind !== group.kind || !existing.files ||
             existing.files.source.operationId !== group.operationId || existing.files.source.id !== group.plan[0].id ||
-            !store.blob(existing.files.source)) throw 'verify';
+            (store.present && existing.files.source.key !== group.plan[0].key) ||
+            !(store.present ? await store.present(existing.files.source) : store.blob(existing.files.source))) throw 'verify';
         return { item: existing };
       }
       var row = (await inventory()).filter(function (g) { return g.operationId === group.operationId; })[0];
-      if (!row || row.pending) throw 'verify';
+      if (!row) throw 'verify';
+      if (row.pending) {
+        if (!row.reselect || !file || !store.reselect || row.sample.key !== group.sample.key || await lookup(row.sample)) throw 'verify';
+        var resume = api.begin(d,[row.itemId],null,false,row.operationId);
+        var built = await store.reselect(row,file,resume);
+        await new Promise(function (done) { setTimeout(done,interval == null ? 600 : interval); });
+        if ((await latest()).operations[row.operationId] || await lookup(row.sample)) throw 'verify';
+        return {op:resume,asset:built,kind:row.kind,missing:[]};
+      }
       var asset = {}, sums = {}, kept = {};
       for (var i = 0; i < row.plan.length; i++) {
-        var p = row.plan[i], meta = await lookup(p);
-        if (!meta) continue;
-        if (meta.operationId !== row.operationId || !store.blob(meta)) throw 'verify';
-        asset[p.role] = store.blob(meta);
+        var p = row.plan[i], meta = store.recovered ? p : await lookup(p);
+        if (!meta) { if (store.recovered) throw 'verify'; continue; }
+        if (meta.operationId !== row.operationId || (!store.recovered && !store.blob(meta))) throw 'verify';
+        asset[p.role] = store.recovered ? await store.recovered(meta,row) : store.blob(meta);
         kept[p.role] = p;
-        sums[p.id] = meta.checksum.split('-');
+        if (meta.checksum) sums[p.id] = meta.checksum.split('-');
       }
       if (!asset.source) throw 'verify';
       asset.video = asset.source.type.indexOf('video/') === 0;
       var op = api.begin(d,[row.itemId],null,false,row.operationId);
       op.recovered = kept;
+      op.etags = row.etags;
       op.sums = sums;
       op.hasSource = true;
       return { op: op, asset: asset, kind: row.kind, missing: row.missing };
@@ -314,15 +385,17 @@
     };
     api.pause = pause;
     function safe(fn) {
-      return async function (arg) {
-        try { return await fn(arg); }
+      return async function (arg,file) {
+        try { return await fn(arg,file); }
         catch (e) { throw 'verify'; }
       };
     }
     api.inventory = safe(inventory);
     api.recover = safe(recover);
     api.blob = store.blob;
+    api.fetchBlob = store.fetchBlob;
+    api.download = store.download;
     return { upload: upload, cancel: cancel, check: check, recognized: recognized };
   }
-  W.files = { memory: memory, client: client };
+  W.files = { crc: crc, memory: memory, client: client };
 })();

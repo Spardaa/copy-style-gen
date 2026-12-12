@@ -12,13 +12,39 @@
     var icons = { copy: api.icons.copy, x: api.icons.x, plus: api.icons.x.replace('class="icon"', 'class="icon plus"'),
       pen: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/></svg>' };
     icons.picture = $('imagePick').querySelector('svg').outerHTML;
-    var sync = W.sync.client(W.sync.memory(), function (r) { saves.progress(r); }), data, ready = false, readTicket = 0, updated;
-    var mode = '', trigger, overflow, timer, loading, detailUrls = W.mediaView.urls(sync);
-    var browse = W.createBrowse(sync, icons, {
-      show: show, close: close, focus: focus, refocus: refocus, toggle: toggle, copy: copy, paint: paint,
-      ready: function () { return ready; }, mode: function () { return mode; },
-      invalidateCopy: function () { copyTicket++; }
+    var epoch = 0, cards = [], review, replacing, store;
+    var cloud = api.cloud && W.cloud && W.cloud.setup(api.cloud,{
+      replace:replace, refresh:function () { return refresh(true); },
+      hold:function () {
+        readTicket++;
+        ready = false;
+        saves.pause();
+        status('云配置已更改，本页草稿已保留。请到云端存储应用当前配置。');
+        note('旧连接已停用，本页草稿已保留。');
+      },
+      busy:function () { return !!(pending.length || mode || saves.busy() || cards.some(function (c) { return c.busy(); }) ||
+        (data && !sync.cloud && data.version)); },
+      history:function () { if (review) review.open(); },
+      inventory:function () {
+        api.cloud.close();
+        go(document.querySelector('.modules [data-go="library"]'));
+        missing();
+      }
     });
+    function client(next) {
+      store = next;
+      var id = epoch;
+      return W.sync.client(next,function (r) { if (epoch === id) saves.progress(r); });
+    }
+    var sync = client(cloud ? cloud.current() : W.sync.memory()), data, ready = false, readTicket = 0, updated;
+    var mode = '', trigger, overflow, timer, loading, detailUrls;
+    var browseUI = {
+      show: show, close: close, focus: focus, refocus: refocus, toggle: toggle, copy: copy, paint: paint,
+      trial:function () { return cloud && !sync.cloud; }, ready: function () { return ready; }, mode: function () { return mode; },
+      invalidateCopy: function () { copyTicket++; }
+    };
+    var browse = W.createBrowse(sync,icons,browseUI);
+    detailUrls = W.mediaView.urls(sync,browse.thumbnails);
     var editor, pending = [], readMessage, copyTicket = 0;
     var submissionUI = {
       close: close, leave: leave, note: note, focus: focus,
@@ -27,12 +53,47 @@
       detail: function (id) { openEditor('detail', C.byId(data.items,id)); },
       refresh: function (saved) {
         if (saved && mode === 'add' && !browse.query()) browse.reset();
+        readTicket++;
         ready = true;
+        updated = new Date().toLocaleTimeString();
+        if (cloud) cloud.status({state:'ready'});
         paint();
         status('可用');
       }
     };
     var saves = W.createSubmission(sync, submissionUI);
+    function resetReview() {
+      if (review) review.dispose();
+      review = sync.cloud && !store.blocked && W.cloud.history(sync,function () { return refresh(true); });
+    }
+    resetReview();
+    function replace(next) {
+      epoch++;
+      readTicket++;
+      copyTicket++;
+      loading = null;
+      replacing = true;
+      if (mode) { api.cloud.detach(); close(); }
+      pending.forEach(function (t) { if (t.editor) t.editor.dispose(); });
+      pending = [];
+      inventory = [];
+      browse.dispose();
+      detailUrls.clear();
+      cards = cards.filter(function (c) { return c.reset(next.scope); });
+      ['listing','browseTools','composition','bar','total','libraryState'].forEach(function (id) { $(id).innerHTML = ''; });
+      data = updated = null;
+      ready = false;
+      sync = flow.sync = client(next);
+      browse = W.createBrowse(sync,icons,browseUI);
+      detailUrls = W.mediaView.urls(sync,browse.thumbnails);
+      flow.search = browse.search;
+      saves = W.createSubmission(sync,submissionUI);
+      flow.submit = saves.submit;
+      flow.resume = saves.resume;
+      replacing = false;
+      resetReview();
+      refresh(true);
+    }
     var manageButton = library.querySelector('[data-do="manage"]');
     $('sheetClose').innerHTML = icons.x;
     $('storeBtn').insertAdjacentHTML('afterbegin', icons.plus);
@@ -102,6 +163,11 @@
       sheet.hidden = true;
       sheet.style.top = sheet.style.height = '';
       body.innerHTML = foot.innerHTML = '';
+      if (replacing) {
+        $('appWrap').removeAttribute('inert');
+        if ($('settingsModal').hidden) document.body.style.overflow = overflow;
+        return;
+      }
       document.body.style.overflow = overflow;
       $('appWrap').removeAttribute('inert');
       if (trigger && trigger.getClientRects().length && !trigger.disabled) focus(trigger);
@@ -128,8 +194,8 @@
       $('findBtn').disabled = !data;
       $('storeBtn').disabled = !ready;
       manageButton.disabled = !ready;
-      $('libraryState').innerHTML = '本页暂存，刷新即清空 · ' + readMessage + (updated ? ' · 上次更新 ' + updated : '') +
-        btn('refresh', '刷新', 'mini-action') + (ready ? btn('inventory','未登记文件','mini-action') : '') + pending.map(function (task, i) {
+      $('libraryState').innerHTML = (sync.cloud ? '云端 · ' : '本页暂存，刷新即清空 · ') + readMessage + (updated ? ' · 上次更新 ' + updated : '') +
+        btn('refresh', '刷新', 'mini-action') + (cloud ? btn('cloud','云端存储','mini-action') : '') + (ready && !sync.cloud ? btn('inventory','未登记文件','mini-action') : '') + pending.map(function (task, i) {
           var number = pending.length > 1 ? ' ' + (i + 1) : '';
           return btn('resume', task.title + number + (task.op.result.state === 'unregistered' ? '未登记，继续登记' : '待确认，继续核对'), 'mini-action', task.op.operationId);
         }).join('');
@@ -138,24 +204,36 @@
       data = sync.current();
       browse.reconcile(data);
       if (editor && !saves.busy()) editor.reconcile();
-      updated = new Date().toLocaleTimeString();
+      if (sync.cloud && library.hidden) return;
       browse.drawList();
       browse.drawMix();
     }
     async function refresh(force) {
-      if ((!force && library.hidden) || saves.busy()) return;
+      if ((!force && library.hidden) || saves.busy() || (cloud && cloud.waiting())) return;
       var ticket = ++readTicket;
       ready = false;
       status('读取中…');
-      if (!data) $('listing').textContent = '';
+      if (cloud) cloud.status({state:'reading'});
+      if (!data || !data.items.length) $('listing').textContent = '正在读取目录…';
       var result = await sync.read();
       if (ticket !== readTicket) return;
       ready = result.state === 'ready';
+      if (ready || result.error === 'review') updated = new Date().toLocaleTimeString();
       if (sync.current() && (sync.current() !== data || (ready && !data.items.length))) paint();
-      else if (ready) updated = new Date().toLocaleTimeString();
-      else if (data && !data.items.length) $('listing').textContent = '';
+      else if (!ready && data && !data.items.length) $('listing').textContent = '';
       var messages = { ready: '可用', disconnected: '未连接，请重新读取', failed: '读取失败，请重试',
         readonly: result.error === 'random' ? '只读，请使用支持安全随机编号的浏览器' : '只读，请检查目录版本' };
+      if (cloud) cloud.status(result);
+      if (sync.cloud && mode && editor && !saves.busy()) {
+        var retry = $('cloudRetryRead');
+        if (retry && retry.parentNode) retry.parentNode.removeChild(retry);
+        if (!ready) foot.insertAdjacentHTML('beforeend',btn('retryRead','重新读取目录','ghost-btn','','id="cloudRetryRead"'));
+      }
+      if (sync.cloud && !ready && result.error !== 'random') {
+        messages[result.state] = W.cos.hint(result.error);
+        if (!data || !data.items.length) $('listing').innerHTML = '<div class="empty"><p class="empty-title">' +
+          messages[result.state] + '</p>' + btn('cloud','云端存储') + btn('refresh','重新读取') + '</div>';
+      }
       status(messages[result.state] || '读取中断，请刷新');
     }
     function go(button) {
@@ -173,7 +251,11 @@
       each(document.querySelectorAll('.modules [data-go]'), function (b) { b.setAttribute('aria-selected', String(b.dataset.go === page)); });
       document.title = 'Ssorcon 工作台 · ' + (library.hidden ? '文案工坊' : '创作积累库');
       (document.scrollingElement || document.documentElement || document.body).scrollTop = 0;
-      if (data) browse.drawMix();
+      if (data && sync.cloud && library.hidden) browse.hide();
+      else if (data) {
+        if (sync.cloud) browse.drawList();
+        browse.drawMix();
+      }
       if (!library.hidden) refresh();
     }
 
@@ -186,7 +268,7 @@
       });
     }
     var flow = {
-      sync: sync, icons: icons, show: show, close: close, focus: focus, search: browse.search, configure: configure, resumePending: resume,
+      scope:function () { return store.scope; }, epoch:function () { return epoch; }, sync: sync, icons: icons, show: show, close: close, focus: focus, search: browse.search, configure: configure, resumePending: resume,
       data: function () { return data; }, submit: saves.submit, refresh: submissionUI.refresh, resume: saves.resume,
       active: function (s) { return editor === s && !saves.busy(); },
       ensure: async function () {
@@ -229,7 +311,17 @@
     }
 
     var inventory = [];
-    async function missing(id) {
+    function reselect(id) {
+      if (!window.confirm('请先确认其他设备已停止这次上传。选择同一份原件，核对内容和分块后才能继续。')) return;
+      var input = document.createElement('input'), ticket = copyTicket;
+      input.type = 'file';
+      input.accept = 'image/*,video/*';
+      input.onchange = function () {
+        if (ticket === copyTicket && input.files[0]) missing(id,input.files[0]);
+      };
+      input.click();
+    }
+    async function missing(id,file) {
       var ticket = ++copyTicket;
       if (id) {
         var task = pending.filter(function (t) { return t.op.operationId === id; })[0];
@@ -238,7 +330,8 @@
       try {
         if (id) {
           var group = inventory.filter(function (g) { return g.operationId === id; })[0];
-          var result = await sync.recover(group);
+          if (group && group.cloud && !file && !window.confirm('请确认其他设备已停止提交。将核对最新目录与原件，可能产生下载费用。')) return;
+          var result = await sync.recover(group,file);
           if (ticket !== copyTicket) return;
           paint();
           openEditor(result.item ? 'detail' : 'recover', result.item || result);
@@ -246,7 +339,10 @@
           var rows = await sync.inventory();
           if (ticket !== copyTicket) return;
           inventory = rows;
-          show('inventory','未登记文件',W.mediaView.inventory(rows),btn('close','完成'));
+          var recent = sync.cloud ? '<h3 class="card-title">最近入库</h3>' + (sync.current().items.slice(0,5).map(function (a) {
+            return '<p class="field-help">' + V.safe(a.name || a.text) + '</p>';
+          }).join('') || '<p class="field-help">暂无记录</p>') + '<h3 class="field card-title">未登记文件</h3>' : '';
+          show('inventory','未登记文件',recent + W.mediaView.inventory(rows),btn('close','完成'));
         }
       } catch (e) { if (ticket === copyTicket) note('暂时无法核对，请刷新后重试'); }
     }
@@ -288,7 +384,10 @@
       if (saves.busy()) return saves.action(act);
       if (!mode && ['add','detail','filter','manage','peek','copyItem','copyMix','resume','match','editQuery'].indexOf(act) >= 0) focus(b);
       if (act === 'close') return close();
+      if (act === 'retryRead') return refresh(true);
+      if (act === 'cloud' && cloud) return api.cloud.open(b);
       if (act === 'inventory') return missing();
+      if (act === 'reselect') return reselect(id);
       if (act === 'recover') return missing(id);
       if (act === 'copyItem') return copy(a.text,V.flag(a));
       if (act === 'play') return (editor ? detailUrls : browse.urls).play(a,b,note);
@@ -360,11 +459,14 @@
         browse.urls.pause();
         detailUrls.pause();
         saves.pause();
-      } else refresh();
+      } else refresh(sync.cloud && !!data && $('appWrap').style.display !== 'none');
     });
     window.addEventListener('offline',function () {
       saves.pause();
     });
-    return { bindCard: function (card,c,style) { W.bindPair(api,flow,card,c,style); } };
+    return { showCloud:cloud && cloud.show, hideSettings:cloud && cloud.hide, bindCard: function (card,c,style) {
+      cards = cards.filter(function (r) { return r.live(); });
+      cards.push(W.bindPair(api,flow,card,c,style));
+    } };
   };
 })();
