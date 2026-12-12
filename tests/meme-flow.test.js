@@ -151,22 +151,22 @@ async function testRegenerateUpdatesOtherCardsAndBatchNotice() {
   var results = app.ids.results;
   var original = results.querySelectorAll('.copy-card');
   assert.ok(original[2].querySelector('.card-issues').innerHTML.includes('与第 1 条标题重复'));
-  var copyButton = original[2].querySelector('.act-solid');
+  var copyButton = original[2].querySelector('[data-action="copy"]');
   var initialNotice = results.querySelector('.callout').innerHTML;
   app.ids.count.value = '3';
   app.responses.push(copiesReply(['新标题']));
-  await original[0].querySelector('.act-ghost:nth-child(2)').onclick();
+  await original[0].querySelector('[data-action="redo"]').onclick();
   var updated = results.querySelectorAll('.copy-card');
   assert.notStrictEqual(updated[0], original[0]);
   assert.strictEqual(updated[1], original[1]);
   assert.strictEqual(updated[2], original[2]);
-  assert.strictEqual(updated[2].querySelector('.act-solid'), copyButton);
+  assert.strictEqual(updated[2].querySelector('[data-action="copy"]'), copyButton);
   assert.strictEqual(updated[2].querySelector('.card-issues'), null);
   assert.strictEqual(results.querySelector('.callout').innerHTML, initialNotice, '换一条沿用原批预期条数');
   assert.strictEqual(app.ids.resultsCount.textContent, '3 条 · 有提示');
 
   app.responses.push(copiesReply(['第二条']));
-  await updated[0].querySelector('.act-ghost:nth-child(2)').onclick();
+  await updated[0].querySelector('[data-action="redo"]').onclick();
   var siblingIssues = original[1].querySelector('.card-issues');
   assert.ok(siblingIssues.innerHTML.includes('与第 1 条标题重复'));
   assert.strictEqual(original[1].children[1], siblingIssues, '提示插在正文和按钮之间');
@@ -266,7 +266,7 @@ async function testSceneToggleAndRegeneration() {
   ids.sceneToggle.onchange();
   app.responses.push(copiesReply(['换个写法']));
   var secondCard = ids.results.querySelectorAll('.copy-card')[1];
-  await secondCard.querySelector('.act-ghost:nth-child(2)').onclick();
+  await secondCard.querySelector('[data-action="redo"]').onclick();
   var replacement = app.requests[2].messages;
   assert.ok(replacement[0].content.includes('这次从实用场景出发'));
   assert.ok(replacement[0].content.includes('\n1. ' + scenes[2] + '\n'));
@@ -326,7 +326,7 @@ async function run() {
   assert.ok(!app.requests[1].messages[0].content.includes('- 哇塞：'));
   var first = ids.results.children[0];
   var second = ids.results.children[1];
-  var redo = second.querySelector('.act-ghost:nth-child(2)');
+  var redo = second.querySelector('[data-action="redo"]');
   ids.keywords.value = '19r';
   app.responses.push(assistantReply('# 重新切入\n> 19r'), assistantReply('# 重新切入\n> 19r\n> 二\n> 三'));
   var replacing = redo.onclick();
@@ -345,11 +345,11 @@ async function run() {
 
   second = ids.results.children[1];
   app.responses.push({ error: { message: '替换失败' } });
-  await second.querySelector('.act-ghost:nth-child(2)').onclick();
+  await second.querySelector('[data-action="redo"]').onclick();
   assert.strictEqual(ids.results.children[1], second);
   assert.ok(second.querySelector('.error').textContent.includes('替换失败'));
   testRegenerateErrorContext(second);
-  assert.strictEqual(second.querySelector('.act-ghost:nth-child(2)').disabled, false);
+  assert.strictEqual(second.querySelector('[data-action="redo"]').disabled, false);
 
   ids.memeChips.children[0].onclick();
   assert.deepStrictEqual(Array.from(await app.context.ensureMemes(false)), []);

@@ -16,6 +16,12 @@
       d.automatic = [];
     }
     d.selected = function () { return C.migrate(data, d.manual.concat(d.automatic)); };
+    d.fill = function (ids) {
+      d.automatic = ids.filter(function (id) {
+        var v = C.byId(data.values, id);
+        return v && d.manual.indexOf(id) < 0 && d.touched.indexOf(v.dim) < 0;
+      });
+    };
     d.toggle = function (id) {
       var v = C.byId(data.values, id);
       if (!v) return;
@@ -45,9 +51,7 @@
           engine.buildTagMessages(d.text, candidates), !!d.picture);
         if (ticket !== revision || closed) return;
         var ids = window.PromptEngine.parseTags(raw, candidates);
-        d.automatic = ids.filter(function (id) {
-          return d.touched.indexOf(C.byId(data.values, id).dim) < 0;
-        });
+        d.fill(ids);
         update('editable');
       } catch (e) {
         if (ticket !== revision || closed) return;
@@ -68,13 +72,17 @@
       update(text.trim() ? 'tagging' : 'empty');
       if (text.trim()) timer = setTimeout(d.recognize, 600);
     };
-    d.reconcile = function (next) {
-      if (C.same([data.dims, data.values], [next.dims, next.values])) return;
-      var manualMode = d.status === 'manual';
+    d.remap = function (next) {
+      if (C.same([data.dims, data.values], [next.dims, next.values])) return false;
+      invalidate();
       data = next;
       d.manual = C.migrate(next, d.manual).filter(function (id) { return C.byId(next.values, id); });
       d.touched = C.migrate(next, d.touched);
-      if (manualMode) d.manualMode();
+      return true;
+    };
+    d.reconcile = function (next) {
+      if (!d.remap(next)) return;
+      if (d.status === 'manual') d.manualMode();
       else if (d.picture) d.recognize();
       else d.input(d.text);
     };

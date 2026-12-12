@@ -53,7 +53,7 @@
     down: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3zm7-13h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17"/></svg>',
     alert: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>'
   };
-  var state = { style: 'vivid', resultStyle: 'vivid', images: [] };
+  var state = { style: 'vivid', resultStyle: 'vivid', images: [] }, workspace;
   var imageAnalysisVersion = 0;
   var imageAnalysis;
   var imageAnalysisPromise;
@@ -178,7 +178,8 @@
     var ease = style.getPropertyValue('--theme-wave-ease').trim();
     var size = narrow ? .68 : 1.06;
     var bottom = $('styleSeg').getBoundingClientRect().bottom;
-    flight.setAttribute('height', Math.ceil(bottom + 80));
+    // 滚到结果卡后仍可用键盘切换风格，此时页头可能已在视口上方。
+    flight.setAttribute('height', Math.max(0, Math.ceil(bottom + 80)));
     path.setAttribute('d', route(x, y, endX, endY, bottom, vivid));
     flight.removeAttribute('hidden');
     var length = path.getTotalLength();
@@ -1170,6 +1171,7 @@
   }
 
   // ---- 结果卡片 ----
+  var factIssue = /未授权(价格|直径|抛型|规格|度数|促销信息|效果声明)：([\s\S]+)$/;
   function describeIssue(issue) {
     var count = /^应输出 (\d+) 条，实际解析到 (\d+) 条$/.exec(issue);
     if (count) {
@@ -1179,7 +1181,7 @@
       }
       return required + '给出了 ' + count[2] + ' 条，多出的可以不用。';
     }
-    var match = /未授权(价格|直径|抛型|规格|度数|促销信息|效果声明)：([\s\S]+)$/.exec(issue);
+    var match = factIssue.exec(issue);
     if (match) {
       var label = match[1];
       if (label === '价格') return match[2] + ' 不是你资料里写的价格，发布前删掉或改成你填的价格。';
@@ -1196,14 +1198,16 @@
 
   function describeIssues(copies, facts, expectedCount, validatedIssues) {
     var cards = copies.map(function () { return []; });
-    var batch = [];
+    var batch = [], factNotices = copies.map(function () { return []; });
     var issues = validatedIssues || collectIssues(copies, facts, expectedCount);
     issues.forEach(function (issue) {
       var match = /^第 (\d+) 条/.exec(issue);
       var card = match && cards[Number(match[1]) - 1];
-      (card || batch).push(describeIssue(issue));
+      var text = describeIssue(issue);
+      (card || batch).push(text);
+      if (card && factIssue.test(issue)) factNotices[Number(match[1]) - 1].push(text);
     });
-    return { cards: cards, batch: batch };
+    return { cards: cards, batch: batch, factNotices: factNotices };
   }
 
   function cardIssueItems(issues) {
@@ -1239,8 +1243,6 @@
     callout.innerHTML = ICONS.alert + '<span>' + escapeHtml(issues.join('；')) + '</span>';
   }
 
-  var REDO_SELECTOR = '.act-ghost:nth-child(2)';
-
   function renderResults(copies, notices, replacement) {
     var box = $('results');
     var resultStyle = state.resultStyle;
@@ -1255,6 +1257,7 @@
     copies.forEach(function (c, i) {
       var issues = notices.cards[i];
       if (replacement && i !== replacement.index) {
+        existingCards[i].factNotices = notices.factNotices[i];
         updateCardIssues(existingCards[i], issues);
         return;
       }
@@ -1267,14 +1270,16 @@
         '<h3 class="card-title">' + escapeHtml(c.title) + '</h3></div>' +
         '<div class="card-lines">' + linesHtml + '</div>' + issuesHtml +
         '<div class="card-actions">' +
-        '<button type="button" class="act act-solid">' + ICONS.copy + '<span>复制</span></button>' +
-        '<button type="button" class="act act-ghost" title="只重新生成这一条，其余不动">' +
+        '<button type="button" data-action="copy" class="act act-solid">' + ICONS.copy + '<span>复制</span></button>' +
+        '<button type="button" data-action="redo" class="act act-ghost" title="只重新生成这一条，其余不动">' +
         ICONS.redo + '<span>换一条</span></button>' +
-        '<button type="button" class="act act-ghost" title="降低这条文案所用词句的出现频率，累计两次才拉黑">' +
+        '<button type="button" data-action="reduce" class="act act-ghost" title="降低这条文案所用词句的出现频率，累计两次才拉黑">' +
         ICONS.down + '<span>少来点</span></button></div>';
-      card.querySelector('.act-solid').onclick = function () { copyOne(c, this, resultStyle); };
-      card.querySelector(REDO_SELECTOR).onclick = function () { return regenerate(i, card, this); };
-      card.querySelector('.act-ghost:last-child').onclick = function () { reduceCard(c, this); };
+      card.querySelector('[data-action="copy"]').onclick = function () { copyOne(c, this, resultStyle); };
+      card.querySelector('[data-action="redo"]').onclick = function () { return regenerate(i, card, this); };
+      card.querySelector('[data-action="reduce"]').onclick = function () { reduceCard(c, this); };
+      card.factNotices = notices.factNotices[i];
+      if (workspace) workspace.bindCard(card, c, resultStyle);
       if (replacement) box.replaceChild(card, replacement.card);
       else box.appendChild(card);
     });
@@ -1429,7 +1434,7 @@
   }
 
   function setRedoDisabled(disabled) {
-    Array.prototype.forEach.call($('results').querySelectorAll('.card-actions ' + REDO_SELECTOR), function (button) {
+    Array.prototype.forEach.call($('results').querySelectorAll('[data-action="redo"]'), function (button) {
       button.disabled = disabled;
     });
   }
@@ -1638,7 +1643,7 @@
     bindImages();
     openInitialSetup();
     if (window.Workspace && window.Workspace.mount) {
-      window.Workspace.mount({
+      workspace = window.Workspace.mount({
         icons: ICONS, copy: copyText,
         dismissSetup: function (button) {
           if (!initialModules || initialModules.indexOf(button) < 0) return;

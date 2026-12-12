@@ -39,8 +39,8 @@ var names = scripts.map(function (s) { return s.split('?')[0]; });
 assert.deepStrictEqual(names.filter(function (s) { return !s.startsWith('workspace/'); }),
   ['styles/common.js','styles/vivid.js','styles/daily.js','evolve.js','prompt.js','auth.js','app.js']);
 assert.strictEqual(names[5], 'auth.js');
-assert.strictEqual(names.length, 17);
-assert.deepStrictEqual(names.slice(6, -1), ['catalog','media','files','sync','tagging','views','media-view','editor','submission','ui']
+assert.strictEqual(names.length, 20);
+assert.deepStrictEqual(names.slice(6, -1), ['catalog','media','files','sync','tagging','views','media-view','editor','submission','reference','pairs','browse','ui']
   .map(function (key) { return 'workspace/' + key + '.js'; }));
 assert.ok(names.indexOf('workspace/editor.js') > names.indexOf('workspace/views.js'));
 assert.ok(names.indexOf('workspace/editor.js') < names.indexOf('workspace/ui.js'));

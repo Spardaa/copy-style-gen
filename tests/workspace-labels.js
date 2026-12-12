@@ -38,12 +38,21 @@ module.exports = async function testLabels(W, el, click, store) {
     return found[0].id;
   }
 
+  var removed = /添加维度|addDimension|newDim/;
+  assert.doesNotMatch(el('libraryState').innerHTML + el('browseTools').innerHTML, removed);
+  click('addDimension');
+  assert.ok(el('sheet').hidden);
   click('manage');
+  assert.strictEqual(el('sheetTitle').textContent, '标签管理');
+  assert.strictEqual((body.innerHTML.match(/data-do="changeDim"/g) || []).length, 3);
   assert.match(body.innerHTML, /添加维度/);
   assert.ok(body.innerHTML.indexOf('添加维度') < body.innerHTML.indexOf('<section class="dim"'));
   assert.strictEqual((body.innerHTML.match(/data-do="newTag"/g) || []).length, 3);
   assert.ok(body.innerHTML.includes('给「颜色」添加值'));
   var before = await latest();
+  click('changeDim', 'style');
+  assert.strictEqual(el('sheetTitle').textContent, '编辑维度');
+  click('manage');
   open();
   fill('    ');
   click('saveLabel');
@@ -67,6 +76,7 @@ module.exports = async function testLabels(W, el, click, store) {
   assert.match(el('browseTools').innerHTML, /场合[\s\S]*还没有值/);
   click('close');
   click('filter');
+  assert.doesNotMatch(body.innerHTML + foot.innerHTML, removed);
   assert.match(body.innerHTML, /场合[\s\S]*还没有值/);
   click('close');
   click('add');
@@ -152,11 +162,10 @@ module.exports = async function testLabels(W, el, click, store) {
     }
   }
 
-  // 从首页直接添加。拼音选字和按键重复不提交，最终回车与紧接着的点击只登记一次。
+  // 从标签管理添加维度。拼音选字和按键重复不提交，最终回车与紧接着的点击只登记一次。
   var start = await latest();
-  assert.strictEqual(el('addDimension').disabled, false);
-  click('addDimension');
-  assert.strictEqual(el('sheetTitle').textContent, '添加维度');
+  click('manage');
+  open();
   fill('时段');
   function enter(props) {
     var stopped = false;

@@ -4,6 +4,7 @@
   var kinds = { all: '全部', image: '图片', video: '视频', template: '成品模版', title: '标题', body: '文案' };
   var colors = { blue: '#99c7e5', lilac: '#c1a3da', brown: '#ae7956', pink: '#eda8b9', green: '#9cb496' };
   var errors = {
+    changed: '标签已变动，请重新识别或手选。',
     config: '请先在设置的「模型接口」里填写密钥和模型名。',
     timeout: '填标签超时，请重试。', http: '模型接口请求失败，请检查设置。',
     network: '无法连接模型，请检查网络。', service: '模型暂时不可用，请检查设置。',
@@ -55,11 +56,17 @@
       (filters.length ? btn('reset', '清除筛选', 'mini-action filter-trigger') : '') + '</div>' +
       '<div class="filters">' + picker(data, filters) + (filters.length ? btn('reset', '清除筛选', 'mini-action') : '') + '</div>';
   }
-  function tile(data, a, chosen, icons, urls) {
+  function flagged(item) { return !!(item && item.origin && item.origin.facts.length); }
+  function flag(item) { return flagged(item) ? '<span class="fact-flag">原卡有事实提示</span>' : ''; }
+  function facts(item) {
+    return flagged(item) ? '<div class="fact-detail"><strong>原卡有事实提示</strong>' +
+      item.origin.facts.map(function (s) { return '<p>' + safe(s) + '</p>'; }).join('') + '</div>' : '';
+  }
+  function tile(data, a, chosen, icons, urls, hits) {
     var picked = chosen[C.slot(a.kind)] === a.id, phrase = !a.files && C.phrase(a.text);
     var kind = kinds[a.kind] + (phrase ? ' · 句式' : '');
     if (a.kind === 'template' && W.mediaView.movie(a)) kind += ' · 视频';
-    var meta = safe(tagsText(data, a.tags)), name = safe(a.files ? a.name : a.text);
+    var meta = (hits ? '命中 ' : '') + safe(tagsText(data, hits || a.tags)), name = safe(a.files ? a.name : a.text);
     var sample = a.files ? W.mediaView.art(a,urls,false) : '<span class="text-sample ' + (a.kind === 'title' ? 'headline' : '') +
       '"><span class="excerpt">' + words(a.text) + '</span></span>';
     return '<article class="tile' + (picked ? ' selected' : '') + '">' +
@@ -68,30 +75,31 @@
       '<div class="tile-bottom"><div class="grow">' +
       (a.files ? '<span class="tile-title ell" title="' + name + '">' + name + '</span>' :
         btn('copyItem', icons.copy + '复制' + (phrase ? '句式' : kind), 'mini-action', a.id)) +
-      '<span class="tile-meta ell" title="' + meta + '">' + (meta || '未加标签') + '</span></div>' +
+      flag(a) + '<span class="tile-meta' + (hits ? '' : ' ell') + '" title="' + meta + '">' + (meta || '未加标签') + '</span></div>' +
       btn('choose', picked ? '已加入' : icons.plus + '加入', 'label-action', a.id,
         'aria-pressed="' + picked + '" aria-label="' + (picked ? '移出组合' : '加入组合') + ' ' + name + '"') + '</div></article>';
   }
-  function preview(data, chosen, icons, urls, active) {
-    var source = C.byId(data.items,chosen.source);
-    var visual = C.byId(data.items,chosen[active]) || source || C.byId(data.items,chosen.template);
-    var thumb = visual && urls && urls.get(visual.files.cover || visual.files.thumb);
+  function preview(data, chosen, icons, urls, active, query) {
+    var source = query && chosen.source === query.id ? query : C.byId(data.items,chosen.source);
+    var visual = (active === 'source' ? source : C.byId(data.items,chosen[active])) || source || C.byId(data.items,chosen.template);
+    var thumb = visual && (visual.temporary || (urls && urls.get(visual.files.cover || visual.files.thumb)));
     var frame = W.mediaView.visual(visual,chosen,icons,urls,source);
-    var n = Object.keys(chosen).length, first;
+    var n = Object.keys(chosen).length, first, warning;
     var out = '<header class="preview-head"><h2 class="panel-title">组合预览</h2>' +
       (n ? btn('clearMix', '清空', 'mini-action') : '') + '</header>' +
       '<div id="mixVisual">' + frame + '</div>';
     ['title','body'].forEach(function (k) {
       var a = C.byId(data.items, chosen[k]);
       first = first || a;
+      warning = warning || flag(a);
       out += '<div class="compose-line">' + (a ? '<div class="words grow ' + (k === 'title' ? 'card-title' : 'card-lines') +
-        '">' + words(a.text) + '</div>' + btn('drop', icons.x, 'icon-btn remove-item', k, 'aria-label="移出' + kinds[k] + '"') :
+        '">' + words(a.text) + flag(a) + '</div>' + btn('drop', icons.x, 'icon-btn remove-item', k, 'aria-label="移出' + kinds[k] + '"') :
         btn('jump', icons.plus + '选' + kinds[k], 'slot', k)) + '</div>';
     });
     return {
-      frame: frame, content: out + '<div class="copy-row"><span class="opt">' + (n ? '再选同类可替换' : '点素材下方的「加入」开始组合') +
-        '</span>' + (first ? btn('copyMix', icons.copy + '复制文字', 'act act-solid') : '') + '</div>',
-      bar: (thumb ? '<img alt="" src="' + safe(thumb) + '">' : '') + '<div class="grow"><strong class="ell">已选 ' + n + ' 项</strong><span class="ell opt">' +
+      frame: frame, content: out + '<div class="copy-row">' + (warning || '<span class="opt">' + (n ? '再选同类可替换' : '点素材下方的「加入」开始组合') +
+        '</span>') + (first ? btn('copyMix', icons.copy + '复制文字', 'act act-solid') : '') + '</div>',
+      bar: (thumb ? '<img alt="" src="' + safe(thumb) + '">' : '') + '<div class="grow"><strong class="ell">已选 ' + n + ' 项</strong><span id="barNote" class="ell bar-note" role="status"></span><span class="ell opt">' +
         (first ? safe(first.text) : visual ? safe(visual.name) : '点「加入」试搭素材') + '</span></div>' + btn('peek', '组合预览', 'act act-solid'),
       foot: (n ? btn('clearMix', '清空') : '') + btn('close', '继续挑选', 'cta')
     };
@@ -117,7 +125,8 @@
   function detail(data, a, icons, urls) {
     if (a.files) return W.mediaView.detail(data,a,icons,urls);
     return '<div class="sheet-text words ' + (a.kind === 'title' ? 'card-title' : '') + '">' + words(a.text) + '</div>' +
-      '<div class="pane-actions">' + btn('copyItem', icons.copy + '复制', 'act act-solid', a.id) +
+      (a.origin ? '<p class="field-help">生成风格 · ' + (a.origin.style === 'vivid' ? '显色' : '日常') + '</p>' : '') +
+      facts(a) + '<div class="pane-actions">' + btn('copyItem', icons.copy + '复制', 'act act-solid', a.id) +
       btn('phrase', icons.pen + (C.phrase(a.text) ? '编辑句式' : '转为句式'), 'act act-ghost', a.id) +
       (a.original !== a.text ? btn('restoreText', '恢复原文', 'act act-ghost', a.id) : '') + '</div>' +
       '<h3 class="field card-title">标签</h3>' + picker(data, a.tags);
@@ -181,5 +190,6 @@
       safe(summary(diff.remote)) + '」</p>';
   }
   W.views = { safe: safe, btn: btn, words: words, kinds: kinds, picker: picker, tools: tools, tile: tile, preview: preview,
+    facts: facts, flag: flag, errors: errors,
     add: add, tagState: tagState, detail: detail, pattern: pattern, manage: manage, label: label, diffText: diffText };
 })();

@@ -233,7 +233,7 @@ async function testFailuresAndGenerationInputs() {
   ids.imageElements.value = '青绿';
   ids.fixedVivid.value = '半年抛';
   app.responses.push(draft('替换后'));
-  await ids.results.children[0].querySelector('.act-ghost:nth-child(2)').onclick();
+  await ids.results.children[0].querySelector('[data-action="redo"]').onclick();
   [app.requests[2], app.requests[3]].forEach(function (request) {
     var user = request.body.messages[1].content;
     var all = JSON.stringify(request.body.messages);

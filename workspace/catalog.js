@@ -90,6 +90,11 @@
     });
   }
   function validId(k) { return typeof k === 'string' && /^[a-zA-Z0-9-]+$/.test(k) && !(k in Object.prototype); }
+  function validOrigin(origin) {
+    return origin === undefined || (origin && validId(origin.operationId) &&
+      (origin.style === 'vivid' || origin.style === 'daily') && Array.isArray(origin.facts) &&
+      origin.facts.every(function (line) { return typeof line === 'string'; }));
+  }
   function valid(data, version) {
     try {
       if (data.format !== 1 || data.version !== version || version < 0 || version % 1 || version > 999999999999 ||
@@ -113,7 +118,7 @@
           (v.role === 'manual' || byId(data.dims, v.dim).roles.indexOf(v.role) !== -1);
       }) && data.items.every(function (a) {
         return register(a, 'item') && (media(a.kind) ? validMedia(a,ids) :
-          !a.files && validText(a.kind, a.text) && validText(a.kind, a.original) &&
+          !a.files && validOrigin(a.origin) && validText(a.kind, a.text) && validText(a.kind, a.original) &&
           (a.text === a.original || phrase(a.text))) && unique(a.tags).length === a.tags.length &&
           a.tags.every(function (k) { return ids[k] === 'tag'; });
       }) && Object.keys(data.aliases).every(function (k) {
@@ -188,6 +193,12 @@
         item.tags = change.item.tags.slice();
         if (!item.files) item.text = change.item.text;
       }
+    } else if (change.type === 'pair') {
+      var pair = change.items;
+      if (pair.length !== 2 || pair[0].kind !== 'title' || pair[1].kind !== 'body' ||
+          !pair[0].origin || !same(pair[0].origin, pair[1].origin)) throw 'invalid';
+      // 目录一向按存入时间倒序。一次改动写成一版，整版一起核验。
+      next.items = copy(pair).concat(next.items);
     } else if (change.type === 'dim' || change.type === 'tag') label(next, change);
     else throw 'invalid';
     if (!valid(next, next.version)) throw 'invalid';
@@ -204,6 +215,8 @@
       });
       var original = byId(base.items, c.item.id);
       ids = unique(c.item.tags.concat(original ? original.tags : []));
+    } else if (c.type === 'pair') {
+      ids = unique(c.items[0].tags.concat(c.items[1].tags));
     } else {
       var keys = [c.id, c.target].filter(Boolean);
       var dim = c.type === 'dim';

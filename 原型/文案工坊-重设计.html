@@ -437,6 +437,14 @@ textarea.control { resize: vertical; min-height: 72px; }
 .card-issues li { display: flex; align-items: flex-start; gap: 8px; }
 .card-issues .icon { width: 16px; height: 16px; margin-top: 2px; }
 
+.pair-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:12px; border-top:1px solid var(--border); padding-top:10px }
+.pair-actions .field-help { margin:0; flex:1 1 200px; font-size:var(--fs-caption) }
+.pair-actions .mini-action { min-height:34px }
+.pair-actions button:disabled { color:var(--muted); cursor:default }
+.pair-part + .pair-part { margin-top:24px; border-top:1px solid var(--border); padding-top:20px }
+.pair-part .sheet-text { padding:12px; margin-block:10px }
+.fact-flag { display:block; width:fit-content; margin-top:5px; background:var(--warn-bg); color:var(--warn-fg); font:600 var(--fs-caption)/1.5 var(--font-body); border-radius:var(--r-ctrl); padding:2px 6px; overflow-wrap:anywhere }
+.fact-detail { margin:8px 0 12px; font-size:var(--fs-small); color:var(--warn-fg); background:var(--warn-bg); border-radius:var(--r-ctrl); padding:10px 12px }
 .card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .act {
   display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px;
@@ -659,7 +667,6 @@ textarea.control { resize: vertical; min-height: 72px; }
 #initialSetupHint { margin-top:0 }
 #initialSetupHint .link-btn { min-height:36px }
 .catalog-tools { display:flex; align-items:center; gap:12px; margin-top:12px }
-.catalog-tools .label-action { flex:none; height:36px; color:var(--accent-deep); background:var(--surface-2) }
 #libraryState { flex:1; min-width:0; margin:0; overflow-wrap:anywhere }
 #tagState { margin-top:12px; overflow-wrap:anywhere }
 #libraryState .mini-action, #tagState .mini-action { height:auto; max-width:100%; white-space:normal }
@@ -687,6 +694,16 @@ textarea.control { resize: vertical; min-height: 72px; }
 .filters .tag-list { display:contents }
 .mini-action { padding:0 6px; height:32px; color:var(--accent-deep); font-size:var(--fs-small); border:none; background:none; cursor:pointer; white-space:nowrap }
 .mini-action:hover { text-decoration:underline }
+.match-box { padding:14px; margin:20px 0; background:var(--surface-2); border-radius:var(--r-ctrl); display:flex; flex-wrap:wrap; gap:14px; align-items:center }
+.match-box img { width:92px; height:92px; object-fit:cover; border-radius:var(--r-ctrl) }
+.match-box .tag-list { margin:6px 0 }
+.match-box .stat { background:var(--surface); max-width:100%; overflow-wrap:anywhere }
+.match-box .field-help { margin-bottom:0 }
+.match-box > .label-action { flex:none; height:34px }
+.match-group { margin-top:24px; scroll-margin-top:12px }
+.match-group h3 { margin-bottom:12px }
+.match-group .tile-meta { display:block; overflow-wrap:anywhere }
+.match-empty .row { justify-content:center }
 .tile-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:22px 16px; }
 .tile { position:relative; display:flex; flex-direction:column }
 .tile-open { background:none; border:0; cursor:pointer; padding:0; text-align:left; width:100%; border-radius:var(--r-ctrl) }
@@ -811,6 +828,9 @@ button.play { padding:0; cursor:pointer }
   .chip.pick { padding-inline:9px }
   .tile .label-action { min-height:36px }
   .tile .label-action .icon { display:none }
+  .match-box { align-items:flex-start }
+  .match-box .grow { min-width:60% }
+  .match-box > .label-action { margin:0 0 0 106px }
   .tile-grid { gap:18px 12px }
   .visual { aspect-ratio:1.05 }
   .preview .words { font-size:var(--fs-small) }
@@ -827,7 +847,9 @@ button.play { padding:0; cursor:pointer }
   .mobile-bar { display:flex; gap:12px; align-items:center; position:sticky; bottom:0; z-index:5; padding:10px var(--pad-page) max(12px,env(safe-area-inset-bottom)); margin:16px calc(-1 * var(--pad-page)) 0; background:var(--surface); border-top:var(--bw) solid var(--border); box-shadow:0 -4px 12px var(--bg) }
   .mobile-bar .act { height:42px }
   .mobile-bar img { width:42px; height:42px; border-radius:var(--r-ctrl); object-fit:cover; }
-  #notice { bottom:84px }
+  #sheetNote { flex:none; margin:0 var(--pad-panel); padding:8px 12px; font-size:var(--fs-small); border-radius:var(--r-ctrl); background:var(--fg); color:var(--bg); text-align:center; pointer-events:none }
+  #bar .bar-note { font-size:var(--fs-small); color:var(--accent-deep); font-weight:600 }
+  #bar .bar-note:not(:empty) + .opt { display:none }
   html { scroll-padding-bottom:88px }
   .catalog-head h2 { flex-basis:auto }
   .catalog-head .cta { margin-left:0 }
@@ -863,7 +885,13 @@ button.play { padding:0; cursor:pointer }
   .headline .excerpt { font-size:var(--fs-lead) }
   .excerpt { line-height:1.5 }
   .control, .image-elements input, .lib-toolbar .control { font-size:var(--fs-lead) }
+  .match-box { padding:12px; gap:10px }
+  .match-box img { width:64px; height:64px }
+  .match-box .stat { padding:2px 7px }
+  .match-box > .label-action { margin-left:74px }
   .panel-output .copy-card { padding:14px }
+  .pair-actions .field-help { flex-basis:100% }
+  .pair-actions .mini-action { min-height:40px; padding-inline:12px }
   .panel-output .act { flex:1 1 42%; justify-content:center; min-height:40px; }
   .lib-table th, .lib-table td { padding:4px 2px; font-size:var(--fs-caption); white-space:normal; }
   .lib-table .tier, .lib-table .lib-del { padding-inline:4px; white-space:nowrap }
@@ -970,15 +998,11 @@ button.play { padding:0; cursor:pointer }
         <header class="catalog-head">
           <h2 class="panel-title" id="catalogTitle">创作积累库<span class="count" id="total"></span></h2>
           <button class="ghost-btn" data-do="manage">标签管理</button>
-          <button class="ghost-btn" data-do="match" id="findBtn" disabled title="以图找参考将在第 3 步开放">以图找参考</button>
+          <button class="ghost-btn" data-do="match" id="findBtn" disabled>以图找参考</button>
           <button class="cta" data-do="add" id="storeBtn" disabled>存入素材</button>
         </header>
         <div class="catalog-tools">
           <div id="libraryState" class="field-help" role="status"></div>
-          <button type="button" class="label-action" id="addDimension" data-do="addDimension" aria-haspopup="dialog" disabled>
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-            添加维度
-          </button>
         </div>
         <div id="browseTools"></div>
         <div id="listing"></div>
@@ -1086,7 +1110,7 @@ button.play { padding:0; cursor:pointer }
     </div>
   </main>
 
-  <footer class="page-foot">Ssorcon 工作台 · 版本 2026.12.12 · API Key、固定卖点与词库只保存在这台设备的浏览器里</footer>
+  <footer class="page-foot">Ssorcon 工作台 · 版本 2026.12.13 · API Key、固定卖点与词库只保存在这台设备的浏览器里</footer>
 </div>
 
 <div class="drawer" id="sheet" hidden>
@@ -1096,6 +1120,7 @@ button.play { padding:0; cursor:pointer }
       <h2 id="sheetTitle" tabindex="-1"></h2>
       <button class="icon-btn" data-do="close" aria-label="关闭" id="sheetClose"></button>
     </header>
+    <div id="sheetNote" role="status" hidden></div>
     <div class="drawer-body" id="sheetBody"></div>
     <div class="sheet-foot" id="sheetFoot"></div>
   </section>
@@ -1216,7 +1241,7 @@ button.play { padding:0; cursor:pointer }
         <p class="pane-note"><strong>实用场景：</strong>打开后，每条文案围绕一个真实的戴用场景来写（早八通勤、上课、约会、拍照、妆容搭配等）：谁、在什么时候、做什么事，它在这个场景里解决了什么。佩戴感受仍只写资料里给了的。</p>
         <dl class="pane-kv">
           <dt>数据存放</dt><dd>API Key、固定卖点与词库只存在你的浏览器里；Key 只在请求时发给你填的模型接口。工坊图片和积累库试用内容只在本页暂存，刷新即清空。</dd>
-          <dt>版本</dt><dd>2026.12.12</dd>
+          <dt>版本</dt><dd>2026.12.13</dd>
         </dl>
       </div>
     </div>
@@ -1253,6 +1278,7 @@ button.play { padding:0; cursor:pointer }
 </svg>
 
 <script src="../prompt.js"></script>
+<script src="../prompt.js"></script>
 <script src="../workspace/catalog.js"></script>
 <script src="../workspace/media.js"></script>
 <script src="../workspace/files.js"></script>
@@ -1262,6 +1288,9 @@ button.play { padding:0; cursor:pointer }
 <script src="../workspace/media-view.js"></script>
 <script src="../workspace/editor.js"></script>
 <script src="../workspace/submission.js"></script>
+<script src="../workspace/reference.js"></script>
+<script src="../workspace/pairs.js"></script>
+<script src="../workspace/browse.js"></script>
 <script src="../workspace/ui.js"></script>
 <script>
 /* 原型演示脚本：只负责换主题、开抽屉和演示几个状态；真实的生成、联网与词库逻辑在项目的 app.js / prompt.js / evolve.js 里。
@@ -1321,7 +1350,7 @@ button.play { padding:0; cursor:pointer }
   /* ---- 结果卡片 ---- */
   function renderCards() {
     var box = $('results'); box.innerHTML = '';
-    var base = DEMO[state.style].cards;
+    var generatedAs = state.style, base = DEMO[generatedAs].cards;
     var n = Math.max(1, Math.min(10, parseInt($('count').value, 10) || base.length));
     var cards = [];
     for (var i = 0; i < n; i++) cards.push(base[i % base.length]);
@@ -1350,7 +1379,12 @@ button.play { padding:0; cursor:pointer }
       bDown.title = '降低这条文案所用词句的出现频率，累计两次才拉黑';
       bDown.onclick = function () { bDown.disabled = true; bDown.querySelector('span').textContent = '下次少见'; };
       act.appendChild(bCopy); act.appendChild(bRedo); act.appendChild(bDown);
+      bCopy.setAttribute('data-action', 'copy');
+      bRedo.setAttribute('data-action', 'redo');
+      bDown.setAttribute('data-action', 'reduce');
       card.appendChild(act);
+      card.factNotices = c.issues || [];
+      workspace.bindCard(card, c, generatedAs);
       box.appendChild(card);
     });
     $('resultsCount').textContent = cards.length + ' 条';
@@ -1441,7 +1475,8 @@ button.play { padding:0; cursor:pointer }
     var ease = style.getPropertyValue('--theme-wave-ease').trim();
     var size = narrow ? .68 : 1.06;
     var bottom = $('styleSeg').getBoundingClientRect().bottom;
-    flight.setAttribute('height', Math.ceil(bottom + 80));
+    // 滚到结果卡后仍可用键盘切换风格，此时页头可能已在视口上方。
+    flight.setAttribute('height', Math.max(0, Math.ceil(bottom + 80)));
     path.setAttribute('d', route(x, y, endX, endY, bottom, vivid));
     flight.removeAttribute('hidden');
     var length = path.getTotalLength();
@@ -1674,7 +1709,7 @@ button.play { padding:0; cursor:pointer }
   $('pastCopies').value = '还是定轴设计！！！\n上眼自带一层贝母细闪的紫贝壳虹彩\n19r最后一批！！手慢无🥲';
   $('keywords').value = '定轴 半年抛 14.2mm 19r 最后一批清仓 原相机实拍 融瞳';
   var hash = location.hash.replace('#', '');
-  window.Workspace.mount({
+  var workspace = window.Workspace.mount({
     icons: ICONS,
     copy: function (text) { return new Promise(function (resolve) { copyText(text, resolve); }); },
     tag: function () { return Promise.reject('config'); }

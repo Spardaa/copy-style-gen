@@ -5,6 +5,7 @@
   function movie(a) { return a.files.source.type.indexOf('video/') === 0; }
   function playable(a) { return a.files.clip || (a.files.source.size <= M.limit && a.files.source); }
   function art(a, urls, full) {
+    if (a.temporary) return '<img class="art" alt="参考原图" src="' + safe(a.picture) + '">';
     var video = movie(a), meta = video ? a.files.cover : full ? a.files.source : a.files.thumb;
     var src = meta && urls && urls.get(meta);
     var img = src ? '<img class="art" alt="' + safe(a.name) + '" src="' + safe(src) + '"' + (!full ? ' loading="lazy"' : '') + '>' :
@@ -28,7 +29,7 @@
     function tab(k) {
       var template = k === 'template';
       if (!chosen[k]) return btn('jump',icons.plus + (template ? '选模版' : '选原片'),'label-action',template ? k : 'image');
-      return btn('showVisual',template ? '成品模版' : source && movie(source) ? '视频' : '图片','chip pick',k,
+      return btn('showVisual',template ? '成品模版' : source && source.temporary ? '参考原图' : source && movie(source) ? '视频' : '图片','chip pick',k,
         'aria-pressed="' + (chosen[k] === a.id) + '"');
     }
     var key = W.catalog.slot(a.kind);

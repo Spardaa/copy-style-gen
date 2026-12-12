@@ -1,4 +1,5 @@
 """独立浏览器回归，临时生成彩条，拦截全部外部请求。不连接预览服务。"""
+import os
 import struct
 import subprocess
 import tempfile
@@ -10,11 +11,11 @@ ROOT = Path(__file__).resolve().parents[1]
 ORIGIN = 'http://localhost'
 
 
-def samples(folder):
+def samples(folder, seconds='1.5'):
     small = folder / 'bars.mp4'
     large = folder / 'long.mp4'
     subprocess.run(['ffmpeg', '-loglevel', 'quiet', '-f', 'lavfi', '-i',
-                    'smptebars=size=320x240:rate=24', '-t', '1.5', '-c:v', 'libx264',
+                    'smptebars=size=320x240:rate=24', '-t', seconds, '-c:v', 'libx264',
                     '-pix_fmt', 'yuv420p', '-movflags', '+faststart', str(small)], check=True)
     # 合法的空闲区让同一段短片经过 >30 MB 的本机录制分支，不用大样本或用户资料。
     with large.open('wb') as output:
@@ -79,7 +80,7 @@ def layout(page):
 
 
 def run(browser, width, height, clips):
-    page = browser.new_page(viewport={'width':width, 'height':height}, reduced_motion='reduce')
+    page = browser.new_page(viewport={'width':width, 'height':height}, reduced_motion='reduce', has_touch=width == 390)
     page.set_default_timeout(10000)
     page.route('**/*', serve)
     page.add_init_script("localStorage.setItem('auth_ok','1')")
@@ -139,6 +140,11 @@ def run(browser, width, height, clips):
             page.wait_for_selector('#sheet',state='hidden')
             assert page.locator('#listing .tile').count() == index+1
             tile = page.locator('#listing .tile').first
+            tile.locator('img').scroll_into_view_if_needed()
+            page.wait_for_function('''() => {
+              const img=document.querySelector('#listing .tile img');
+              return img && img.complete && img.naturalWidth>0;
+            }''')
             assert tile.locator('img').evaluate(COLORS)
             phase = 'replay'
             tile.locator('[data-do=detail]').click()
@@ -150,15 +156,455 @@ def run(browser, width, height, clips):
         page.wait_for_selector('#sheetBody')
         assert '暂无未登记文件' in page.inner_text('#sheetBody')
     assert page.evaluate('photoChecks') == [True]
+    if width == 1000:
+        phase = 'native'
+        native_control(page, clips[1])
+    else:
+        phase = 'flow'
+        flow(page, width)
+        if width == 390:
+            phase = 'touch'
+            flight_touch(page)
+        phase = 'reference'
+        reference_rounds(page, width)
     print(width, height, '中止请求的阶段、协议和类型', failures, flush=True)
     assert not errors and all(kind == 'blob' and resource in ('media','image') for _,kind,resource in failures)
     page.close()
 
 
+def native_control(page, clip):
+    # 原生播放器对照组。只赋一次 src，不调用应用的媒体函数，不卸载、不撤销，直到 ended。
+    page.evaluate("""() => {
+      const input = document.createElement('input');
+      input.id = 'controlFile'; input.type = 'file'; document.body.appendChild(input);
+    }""")
+    page.set_input_files('#controlFile', clip)
+    assert page.evaluate("""async () => {
+      const v = document.createElement('video');
+      v.preload = 'metadata'; v.muted = true; v.playsInline = true;
+      document.body.appendChild(v);
+      const ended = new Promise(resolve => {
+        v.onended = () => resolve(true);
+        v.onerror = () => resolve(false);
+        setTimeout(() => resolve(false), 15000);
+      });
+      v.onloadedmetadata = () => {v.currentTime = 0.01};
+      v.src = URL.createObjectURL(document.querySelector('#controlFile').files[0]);
+      if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(() => v.play());
+      else v.onseeked = () => v.play();
+      return ended;
+    }""")
+
+
+def hit(page, selector):
+    assert page.eval_on_selector(selector, """el => {
+      const r=el.getBoundingClientRect();
+      return r.top>=0 && r.bottom<=innerHeight && r.left>=0 && r.right<=innerWidth &&
+        el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+    }"""), selector
+
+
+def fits(page):
+    assert page.evaluate("""() => document.documentElement.scrollWidth<=innerWidth &&
+      Array.from(document.querySelectorAll('.drawer-body,.drawer-card,.sheet-foot,.copy-card,.match-group,.match-box,.tile,.mobile-bar'))
+      .every(el=>el.scrollWidth<=el.clientWidth+1)""")
+
+
+def notice_clear(page, selector, controls):
+    page.wait_for_selector(selector)
+    assert page.evaluate("""([selector,controls]) => {
+      const n = document.querySelector(selector).getBoundingClientRect();
+      const buttons = [...document.querySelectorAll(controls)];
+      return buttons.length>0 && n.top>=0 && n.bottom<=innerHeight &&
+        buttons.every(el => {
+          const r = el.getBoundingClientRect();
+          return n.bottom<=r.top || n.top>=r.bottom || n.right<=r.left || n.left>=r.right;
+        });
+    }""",[selector,controls])
+
+
+def reachable(page, selector):
+    # 长列表允许纵向滚动。逐个滚入视口后核对整块控件和底栏、抽屉页脚的边界及中心命中。
+    assert page.evaluate("""selector => {
+      const root=document.scrollingElement, body=document.querySelector('#sheetBody');
+      const top=root.scrollTop, sheetTop=body.scrollTop;
+      const controls=[...document.querySelectorAll(selector)].filter(el=>el.getClientRects().length);
+      const ok=controls.length>0 && controls.every(el=>{
+        el.scrollIntoView({block:'center',inline:'nearest'});
+        const r=el.getBoundingClientRect();
+        const bar=document.querySelector('#bar');
+        const edge=el.closest('#sheetBody') ? body.getBoundingClientRect().bottom :
+          bar.getClientRects().length ? bar.getBoundingClientRect().top : innerHeight;
+        return r.top>=0 && r.bottom<=edge+1 && r.left>=0 && r.right<=innerWidth &&
+          el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+      });
+      root.scrollTop=top; body.scrollTop=sheetTop;
+      return ok;
+    }""",selector), selector
+
+
+def theme_then_action(page, width, action):
+    selector = '[data-action=' + action + ']'
+    if width == 390:
+        # 页头与结果不在同一屏，滚动会按设计收尾。先停在页头，再用键盘产生可信 click。
+        page.evaluate("""async () => {
+          window.scrollTo(0,0);
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        }""")
+    page.click('.seg-item:has([value=daily])')
+    if width in (1440,390):
+        assert page.evaluate("document.documentElement.dataset.switching==='flight'")
+    if width == 390:
+        page.eval_on_selector(selector,'el=>el.focus({preventScroll:true})')
+        page.keyboard.press('Enter')
+    else:
+        page.click(selector)
+
+
+def flight_touch(page):
+    # 和页头可见时的键盘 click 互补。先聚焦风格，再滚到结果卡，按空格起飞后原位触摸。
+    page.click('[data-go=studio]')
+    page.evaluate("""() => {
+      window.taps=[];
+      window.addEventListener('pointerdown',e=>{
+        const b=e.target.closest('[data-action=store],[data-action=editTags]');
+        if (b) taps.push([b.dataset.action,e.pointerType,e.isTrusted,document.documentElement.dataset.switching]);
+      },true);
+    }""")
+    for action in ['store','editTags']:
+        page.click('.seg-item:has([value=vivid])')
+        page.click('#genBtn')
+        target = page.locator('[data-action='+action+']').first
+        target.wait_for()
+        page.focus('input[name=style][value=daily]')
+        target.evaluate("""async el=>{
+          el.scrollIntoView({block:'center'});
+          await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+        }""")
+        before = page.evaluate('fixture.pairs')
+        page.keyboard.press('Space')
+        x,y = target.evaluate("""el=>{
+          const r=el.getBoundingClientRect(), flight=document.getElementById('flight');
+          if (document.documentElement.dataset.switching!=='flight' || Number(flight.getAttribute('height'))<0)
+            throw Error('飞行层状态或高度异常');
+          return [r.x+r.width/2,r.y+r.height/2];
+        }""")
+        page.touchscreen.tap(x,y)
+        assert page.evaluate('taps.at(-1)') == [action,'touch',True,'flight']
+        assert page.evaluate("document.querySelector('#flight').hasAttribute('hidden')")
+        if action == 'store':
+            page.wait_for_selector('[data-action=viewPair]')
+            assert page.is_hidden('#sheet')
+        else:
+            page.wait_for_selector('#pair-title [aria-pressed=true][data-id=blue]')
+            assert page.locator('[data-do=savePair]').count() == 1
+            page.click('#sheetClose')
+        assert page.evaluate('fixture.pairs') == before+1
+        assert page.inner_text('#total') == '15 条'
+    assert page.evaluate('taps.length') == 2
+    print('390 蝶归期间两个触摸入口均只响应一次',flush=True)
+
+
+def reference_rounds(page, width):
+    # 每档从空库开始，走正式保存和首次查询。核对实际命中数、DOM 顺序与屏幕上的阅读顺序。
+    page.reload()
+    page.emulate_media(reduced_motion='reduce')
+    page.click('[data-go=library]')
+    page.evaluate("""() => {
+      document.getElementById('apiKey').value='fixture';
+      window.fetch=async (_,options)=>{
+        const p=JSON.parse(options.body);
+        if (p.tools) throw Error('unexpected tools');
+        return Response.json({choices:[{message:{content:JSON.stringify(window.testTags)}}]});
+      };
+    }""")
+    def tags(colors, styles):
+        page.evaluate("v=>{window.testTags=v}",{'color':colors,'style':styles})
+
+    saved = []
+    for name, colors, styles in [('只日常标题',[],['daily']),('早双项',['blue'],['daily']),
+                                  ('只蓝标题',['blue'],[]),('晚日常',[],['daily']),('晚双项',['blue'],['daily'])]:
+        tags(colors,styles)
+        page.click('#storeBtn')
+        page.click('[data-do=addType][data-id=title]')
+        page.fill('#entryName',name)
+        page.wait_for_selector('#draftTags [aria-pressed=true]')
+        page.click('[data-do=saveItem]')
+        page.wait_for_selector('#sheet',state='hidden')
+        saved.insert(0,name)
+        assert page.locator('#listing .excerpt').all_text_contents() == saved
+    for change in ['blue','pink']:
+        page.click('#findBtn')
+        tags(['blue'],['daily'])
+        page.set_input_files('#queryFile',ROOT/'assets/ssorcon-icon-blue-64.png')
+        page.wait_for_selector('#draftTags [data-id=blue][aria-pressed=true]')
+        page.click('[data-do=runQuery]')
+        tiles = page.locator('[data-group=title] .tile')
+        expected = ['晚双项','早双项','晚日常','只蓝标题','只日常标题']
+        assert tiles.locator('.excerpt').all_text_contents() == expected
+        assert tiles.locator('.tile-meta').all_text_contents() == [
+            '命中 蓝色 · 日常','命中 蓝色 · 日常','命中 日常','命中 蓝色','命中 日常']
+        assert tiles.evaluate_all("""els=>els.map(e=>e.getBoundingClientRect()).every((r,i,rs)=>
+          !i || r.top>rs[i-1].top || (r.top===rs[i-1].top && r.left>rs[i-1].left))""")
+        page.click('[data-do=editQuery]')
+        page.click('#draftTags [data-id='+change+']')
+        page.click('[data-do=runQuery]')
+        page.click('#findBtn')
+        tags(['green'],['daily'])
+        page.set_input_files('#queryFile',ROOT/'assets/ssorcon-icon-64.png')
+        page.wait_for_selector('#draftTags [data-id=daily][aria-pressed=true]')
+        assert page.locator('#draftTags [aria-pressed=true]').evaluate_all('els=>els.map(e=>e.dataset.id)') == ['green','daily']
+        assert '已自动填入 2 项' in page.inner_text('#tagState')
+        page.click('[data-do=runQuery]')
+        page.click('[data-do=quitQuery]')
+        assert page.locator('#listing .excerpt').all_text_contents() == saved
+    print(width,'首次查询、同分交错排序、取消及增选后换图通过',flush=True)
+
+
+def flow(page, width):
+    click = page.click
+    fixture = ROOT / 'assets/ssorcon-icon-blue-64.png'
+    page.evaluate(r"""() => {
+      const test = window.fixture = {pairs:0, seen:0, copied:'', matches:0, calls:[]};
+      Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{test.copied=text}}});
+      document.getElementById('baseUrl').value='https://api.deepseek.com/v1';
+      window.fetch = async (_, opt) => {
+        const p=JSON.parse(opt.body), s=p.messages[0].content;
+        let c;
+        if(p.tools) c=[{meme:'测试语气',meaning:'惊喜',usage:'测试语气'}];
+        else if(s.includes('分别给标题')){
+          test.pairs++;
+          c={title:{color:['blue'],style:['daily']},body:{color:['lilac'],style:['daily']}};
+        } else if(s.includes('根据图中可见')){
+          test.matches++;
+          c={color:['blue'],style:['daily']};
+        } else if(s.includes('给这段文字')) c={color:[],style:['daily']};
+        else if(s.includes('扩充器')) c=[];
+        else if(Array.isArray(p.messages[1].content)){
+          test.seen++;
+          c={colorWords:['蓝'],pattern:[],light:[],vibe:[]};
+        } else {
+          const text=JSON.stringify(p.messages);
+          test.calls.push([text.includes('测试语气'),text.includes('写指定的这个场景')]);
+          c=text.includes('替换要求')?(test.warn?'# 换后标题\n> 一\n> 8635r\n> 三':'# 新标题\n> 新一\n> 新二\n> 新三'):
+            '# 第一条\n> 9573r\n> 测试二\n> 测试三\n---\n# 第二条\n> 一\n> 二\n> 三';
+        }
+        return Response.json({choices:[{message:{content:typeof c==='string'?c:JSON.stringify(c)}}]});
+      };
+    }""")
+    click('#storeBtn')
+    click('[data-do=addType][data-id=title]')
+    page.fill('#entryName','仅日常')
+    page.wait_for_selector('#draftTags [data-id=daily][aria-pressed=true]')
+    click('[data-do=saveItem]')
+    page.wait_for_selector('#sheet', state='hidden')
+    if width == 390:
+        assert page.inner_text('#barNote') == '本页暂存' and page.is_hidden('#notice')
+        hit(page,'#listing [data-do=choose]')
+        notice_clear(page,'#barNote','#listing [data-do=choose]')
+    click('#listing [data-do=choose]')
+    if width == 390:
+        assert '已选 1 项' in page.inner_text('#bar')
+        click('#listing [data-do=detail]')
+        click('#sheet [data-do=copyItem]')
+        notice_clear(page,'#sheetNote','#sheet .drawer-head, #sheetTitle, #sheetClose')
+        assert page.inner_text('#sheetNote') == '已复制' and page.is_hidden('#notice')
+        hit(page,'#sheetClose')
+        click('#sheetClose')
+        assert page.is_hidden('#sheetNote') and page.is_hidden('#notice')
+        page.evaluate('window.scrollTo(0,0)')
+        hit(page,'#apiStatus')
+        hit(page,'#settingsBtn')
+    for i, title in enumerate(['双项','单项']):
+        click('#storeBtn')
+        click('[data-do=addType][data-id=template]')
+        page.set_input_files('#localFile',fixture)
+        page.wait_for_selector('#draftTags [data-id=daily][aria-pressed=true]')
+        if i:
+            click('#draftTags [data-id=daily]')
+        page.fill('#entryName',title)
+        click('[data-do=saveItem]')
+    if width == 390:
+        click('[data-do=filter]')
+        click('#sheet [data-id=lilac]')
+        click('[data-do=applyFilter]')
+    else:
+        click('.filters [data-id=lilac]')
+    assert page.locator('#listing .tile').count() == 0
+    filters = page.inner_html('#browseTools')
+    click('#findBtn')
+    fits(page)
+    hit(page,'#queryArea button')
+    # 拖入由真实画布生成的 PNG。走浏览器的 drop、解码和缩图，文件来自测试页。
+    page.evaluate("""async () => {
+      const canvas = document.createElement('canvas');canvas.width=1600;canvas.height=900;
+      const data = new DataTransfer();
+      data.items.add(new File([await new Promise(r=>canvas.toBlob(r))],'fixture.png',{type:'image/png'}));
+      const area=document.querySelector('#queryArea');
+      for(const type of ['dragover','drop']) area.dispatchEvent(new DragEvent(type,{dataTransfer:data,bubbles:true,cancelable:true}));
+    }""")
+    page.wait_for_selector('#draftTags [data-id=blue][aria-pressed=true]')
+    fits(page)
+    reachable(page,'#queryArea button,#draftTags button')
+    hit(page,'#sheetClose')
+    hit(page,'[data-do=runQuery]')
+    click('[data-do=runQuery]')
+    assert page.locator('[data-group=template] .tile-title').all_text_contents() == ['双项','单项']
+    assert page.locator('.tile-meta').all_text_contents() == ['命中 蓝色 · 日常','命中 蓝色','命中 日常']
+    assert '暂时没有相同标签' in page.inner_text('[data-group=body]')
+    fits(page)
+    reachable(page,'#findBtn,.match-box button,.match-group button')
+    click('[data-group=template] [data-do=choose]')
+    if width == 390:
+        click('[data-do=peek]')
+        hit(page,'#sheetFoot .cta')
+    click('[data-do=showVisual][data-id=source]')
+    assert page.locator('#composition img').get_attribute('alt') == '参考原图'
+    if width == 390:
+        click('#sheetFoot .cta')
+    click('#findBtn')
+    page.evaluate("document.getElementById('apiKey').value=''")
+    page.set_input_files('#queryFile',fixture)
+    page.wait_for_selector('[data-do=configure]')
+    assert page.locator('#draftTags [aria-pressed=true]').count() == 0
+    assert page.is_disabled('[data-do=runQuery]')
+    click('#draftTags [data-id=green]')
+    click('[data-do=runQuery]')
+    assert page.is_visible('.match-empty [data-do=editQuery]') and page.is_visible('.match-empty [data-do=match]')
+    click('[data-do=quitQuery]')
+    assert page.locator('#listing .tile').count() == 0
+    assert page.inner_html('#browseTools') == filters
+    assert '仅日常' in page.text_content('#composition')
+    assert page.inner_text('#total') == '3 条'
+    click('[data-go=studio]')
+    page.evaluate("document.getElementById('apiKey').value='fixture'")
+    page.set_input_files('#imageFile',fixture)
+    page.wait_for_function('fixture.seen===1')
+    if width == 1440:
+        hit(page,'#genBtn')
+    page.fill('#count','2')
+    click('[for=memeToggle]')
+    click('[for=sceneToggle]')
+    click('#genBtn')
+    page.wait_for_selector('[data-action=store]')
+    assert page.evaluate('fixture.calls[0].every(Boolean)')
+    fits(page)
+    if width in (1440,390):
+        page.emulate_media(reduced_motion='no-preference')
+        page.evaluate("""eventName => {
+          window.early=[];
+          window.addEventListener(eventName,e=>{
+            if(e.target.closest('[data-action=store],[data-action=editTags]'))
+              early.push(e.isTrusted && !document.querySelector('#flight').hasAttribute('hidden'));
+          },true);
+        }""",'click' if width == 390 else 'pointerdown')
+    if width != 1440:
+        page.locator('[data-action=store]').first.scroll_into_view_if_needed()
+    hit(page,'[data-action=store]')
+    hit(page,'[data-action=editTags]')
+    theme_then_action(page,width,'store')
+    page.wait_for_selector('[data-action=viewPair]')
+    assert page.evaluate("document.activeElement.dataset.action==='viewPair'")
+    assert page.evaluate('fixture.pairs===1 && fixture.seen===2')
+    assert page.is_hidden('#sheet')
+    first = page.locator('.copy-card').first
+    assert first.locator('[data-action=store]').is_disabled()
+    assert first.locator('[data-action=editTags]').is_hidden()
+    assert page.inner_text('#total') == '5 条'
+    if width in (1440,390):
+        # 这段观察在切风格之前安装，先于动画自己的捕获监听记录按下时的真实状态。
+        assert page.evaluate("early.length===1 && early[0] && document.querySelector('#flight').hasAttribute('hidden')")
+    # 已存的卡只能查看。重新生成一批同样的测试文字，在新卡上验另一条路径。
+    click('.seg-item:has([value=vivid])')
+    click('#genBtn')
+    first.locator('[data-action=editTags]').wait_for()
+    assert first.locator('[data-action=viewPair]').is_hidden()
+    theme_then_action(page,width,'editTags')
+    page.wait_for_selector('#pair-title [data-id=blue][aria-pressed=true]')
+    if width in (1440,390):
+        assert page.evaluate("early.length===2 && early[1] && document.querySelector('#flight').hasAttribute('hidden')")
+        page.wait_for_function("document.querySelector('#sheet .drawer-card').getAnimations().every(a=>a.playState==='finished')")
+    assert page.inner_text('#total') == '5 条'
+    assert page.evaluate('fixture.pairs===2')
+    fits(page)
+    hit(page,'[data-do=savePair]')
+    page.eval_on_selector('#sheetBody','el=>el.scrollTop=el.scrollHeight')
+    hit(page,'#pair-body [data-id=self]')
+    click('#pair-title [data-id=blue]')
+    click('#pair-title [data-id=green]')
+    click('[data-do=savePair]')
+    assert page.evaluate("document.activeElement.dataset.action==='viewPair'")
+    assert first.locator('[data-action=store]').is_disabled()
+    assert first.locator('[data-action=editTags]').is_hidden()
+    if width == 390:
+        page.evaluate('window.scrollTo(0,0)')
+        notice_clear(page,'#notice','.masthead button, .masthead .seg-item')
+        hit(page,'#apiStatus')
+        hit(page,'#settingsBtn')
+    click('[data-action=viewPair]')
+    assert page.inner_text('#total') == '7 条'
+    assert page.locator('.tile-meta').all_text_contents()[:4] == ['显色 · 绿色','显色 · 紫色','显色 · 蓝色','显色 · 紫色']
+    assert page.locator('.tile .fact-flag').count() == 4
+    click('#listing [data-do=copyItem]')
+    assert page.evaluate("fixture.copied==='第一条'")
+    click('[data-go=studio]')
+    click('[data-action=copy]')
+    assert page.evaluate(r"fixture.copied==='第一条\n\n9573r\n测试二\n测试三'")
+    click('[data-action=reduce]')
+    assert page.is_disabled('[data-action=reduce]')
+    click('[data-action=redo]')
+    page.wait_for_selector('.card-title:text("新标题")')
+    assert page.locator('.copy-card .card-issues').count() == 0
+    assert page.is_hidden('[data-action=viewPair]')
+    click('[data-action=store]')
+    page.wait_for_selector('[data-action=viewPair]')
+    click('[data-action=viewPair]')
+    assert page.inner_text('#total') == '9 条'
+    assert page.locator('.tile').first.locator('.fact-flag').count() == 0
+    assert page.locator('.tile .fact-flag').count() == 4
+    fits(page)
+    assert page.evaluate('fixture.pairs===3 && fixture.matches===3')
+    click('[data-go=studio]')
+    page.evaluate("document.getElementById('apiKey').value=''")
+    second = page.locator('.copy-card').nth(1)
+    second.locator('[data-action=store]').click()
+    page.wait_for_selector('[data-do=manual]')
+    assert page.is_disabled('[data-do=savePair]')
+    click('[data-do=configure]')
+    assert page.is_visible('#settingsModal') and page.is_hidden('#sheet')
+    page.keyboard.press('Escape')
+    assert page.is_hidden('#settingsModal') and page.is_visible('#sheet')
+    page.keyboard.press('Escape')
+    assert page.is_hidden('#sheet') and page.inner_text('#total') == '9 条'
+    assert page.evaluate("document.activeElement.dataset.action==='store'")
+    second.locator('[data-action=editTags]').click()
+    click('[data-do=manual]')
+    click('[data-do=savePair]')
+    assert page.inner_text('#total') == '11 条' and page.evaluate('fixture.pairs===3')
+    assert second.locator('[data-action=viewPair]').is_visible()
+    assert second.locator('.card-issues').count() == 0
+    page.evaluate("document.getElementById('apiKey').value='fixture';fixture.warn=true")
+    second.locator('[data-action=redo]').click()
+    second.locator('.card-issues').wait_for()
+    assert '8635r' in second.locator('.card-issues').inner_text()
+    second.locator('[data-action=store]').press('Enter')
+    view = second.locator('[data-action=viewPair]')
+    view.wait_for()
+    assert view.evaluate('el=>document.activeElement===el')
+    view.click()
+    assert page.inner_text('#total') == '13 条'
+    assert page.locator('.tile .excerpt').all_text_contents()[:2] == ['换后标题','一\n8635r\n三']
+    assert page.locator('.tile').evaluate_all("els=>els.slice(0,4).map(el=>!!el.querySelector('.fact-flag'))") == [True,True,False,False]
+    print(width,'找参考、两条存入、换条和提示通过',flush=True)
+
+
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as folder, sync_playwright() as playwright:
-        clips = samples(Path(folder))
-        browser = playwright.chromium.launch(channel='chromium')
+        clips = samples(Path(folder), '10' if os.getenv('LONG_SAMPLE') else '1.5')
         for w,h in [(390,844),(1440,900),(820,1180),(1000,900)]:
-            run(browser,w,h,clips)
-        browser.close()
+            options = {'args':['--single-process','--disable-gpu']} if os.getenv('SINGLE_PROCESS') else {'channel':'chromium'}
+            browser = playwright.chromium.launch(**options)
+            try:
+                run(browser,w,h,clips)
+            finally:
+                browser.close()

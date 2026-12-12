@@ -26,10 +26,13 @@
 13. `workspace/media-view.js` 负责媒体显示、临时地址释放、复制、下载与文件入口。
 14. `workspace/editor.js` 提供 `Workspace.createEditor()`，每次打开录入、详情或标签编辑时保留独立的编辑状态和操作编号。
 15. `workspace/submission.js` 提供 `Workspace.createSubmission()`，处理提交、进度、保存结果和重试。
-16. `workspace/ui.js` 提供 `Workspace.mount()`，绑定页头、浏览、筛选和抽屉，保存暂离的编辑会话。
-17. `app.js` 检查 `window.PromptEngine` 后绑定界面、发请求、渲染结果，向扩库逻辑提供 `window.callLLM`。工坊初始化后向 `Workspace.mount()` 传入图标、复制函数与专用打标请求函数。
+16. `workspace/reference.js` 管理查询图、选标、分组命中和试搭素材的释放。
+17. `workspace/pairs.js` 绑定工坊卡片的两个存入入口，处理同卡锁定、两份标签和同一笔回执。
+18. `workspace/browse.js` 提供 `Workspace.createBrowse()`，管理分类筛选、分批绘制、组合预览、查询试搭与返回时的浏览状态。
+19. `workspace/ui.js` 提供 `Workspace.mount()`，绑定页头、浏览操作和抽屉，保存暂离的编辑会话。
+20. `app.js` 检查 `window.PromptEngine` 后绑定界面、发请求、渲染结果，向扩库逻辑提供 `window.callLLM`。工坊初始化后向 `Workspace.mount()` 传入图标、复制函数与专用打标请求函数。
 
-GitHub Pages 直接发布 main 根目录。改运行时后，`index.html` 的 17 个地址与 `media-lab/index.html` 的 2 个地址都改为同一个实际发布日版本 `?v=YYYYMMDD`，同日再发加 `-2` 等。发布前检查仓库子路径、首次访问和旧缓存回访。回退时整套页面与脚本一起回退。
+GitHub Pages 直接发布 main 根目录。改运行时后，`index.html` 的 20 个地址与 `media-lab/index.html` 的 2 个地址都改为同一个实际发布日版本 `?v=YYYYMMDD`，同日再发加 `-2` 等。发布前检查仓库子路径、首次访问和旧缓存回访。回退时整套页面与脚本一起回退。
 
 `evolve.js` 的事实守卫在调用时才读 `window.PromptEngine.FACT_PATTERNS`，所以 `prompt.js` 的正则是全项目唯一的一套事实规则。
 
@@ -38,7 +41,7 @@ GitHub Pages 直接发布 main 根目录。改运行时后，`index.html` 的 17
 - `app.js` 的 `readCount()` 默认 5 条，范围 1～10。`readTemperature()` 默认 `0.95`，范围 0～1.5，`index.html` 滑杆步长为 `0.05`。`callLLM()` 的 `max_tokens` 为 `Math.min(8000, count * 600 + 200)`。`callLLMCore(messages, temperature, maxTokens, options)` 用非流式请求，默认每次超时 90 秒。`options.model` 存在且非空时，用它代替「模型名」输入框的值，请求体、「模型名为空」的检查和关闭思考的判断都按它来。`options.webSearch` 为真时才带联网工具。看图请求的温度是 `0.2`、`max_tokens` 为 `900`、超时 30 秒。
 - `DEFAULT_BASE_URL` 为 `https://api.deepseek.com/v1`。`buildUrl()` 去掉首尾空白和末尾斜线，空值使用默认地址。已有 `/chat/completions` 后缀时直接使用，以 `/v` 加数字结尾时追加 `/chat/completions`，其余追加 `/v1/chat/completions`。
 - `callLLMCore()` 对模型名用 `/^deepseek-(?:v4-)?(?:flash|pro)$/i` 匹配，命中则带 `thinking: { type: 'disabled' }`。`httpStatusHint()` 为 401／403（Key 或权限）、402（余额）、404（地址或模型）、429（频率或额度）、5xx（服务暂时不可用）补充中文提示。
-- 积累库文字打标沿用设置中的模型名。图片与图版模版用看图模型，未填时回退到工坊默认看图模型。视频、封面与短片不打标。两种请求均为温度 0.2、最多 900 tokens、超时 30 秒。`tagging` 分支禁用搜索，响应错误只给固定类别。试用库在页面内存中，刷新清空，不新增本地存储项，也没有云工具包、桶配置或云密钥。云端存储安排在第 4 步。独立的 `media-lab/index.html` 只加载目录基础脚本与媒体脚本，禁止联网请求，正式页不引用它。
+- 手录文字和工坊成对打标沿用设置中的模型名。查询图、图片与图版模版用看图模型，未填时回退到工坊默认看图模型。视频、封面与短片不打标。两种请求均为温度 0.2、最多 900 tokens、超时 30 秒。`tagging` 分支禁用搜索，响应错误只给固定类别。试用库在页面内存中，刷新清空，不新增本地存储项，也没有云工具包、桶配置或云密钥。云端存储安排在第 4 步。独立的 `media-lab/index.html` 只加载目录基础脚本与媒体脚本，禁止联网请求，正式页不引用它。
 - 当前读写的全部 `localStorage` 键如下。
 
   | 键 | 读写入口 |

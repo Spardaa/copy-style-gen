@@ -9,7 +9,9 @@ assert.match(page, /\[hidden\]\s*\{\s*display:\s*none\s*!important/);
 var drawers = Array.from(page.matchAll(/<div class="drawer" id="([^"]+)" hidden>\s*<div class="drawer-backdrop"[^>]*><\/div>\s*<section class="drawer-card"/g));
 assert.deepStrictEqual(drawers.map(function (match) { return match[1]; }), ['sheet', 'settingsModal']);
 assert.match(page, /id="settingsModal"[\s\S]*id="settingsClose"[\s\S]*id="initialSetupHint" hidden>[\s\S]*id="setupLater">稍后配置/);
-assert.match(page, /id="library" class="library-layout" hidden>[\s\S]*?id="addDimension" data-do="addDimension"[^>]*disabled>[\s\S]*?添加维度\s*<\/button>/);
+assert.match(page, /id="library" class="library-layout" hidden>[\s\S]*?data-do="manage">标签管理<\/button>/);
+assert.doesNotMatch(page, /添加维度|addDimension|newDim/);
+assert.doesNotMatch(fs.readFileSync('原型/文案工坊-重设计.html', 'utf8'), /添加维度|addDimension|newDim/);
 
 function setup(savedKey, locked, withTransitions, width) {
   var ids = {};
