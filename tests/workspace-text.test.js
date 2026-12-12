@@ -33,11 +33,15 @@ assert.strictEqual(style(html), style(prototype));
 var scripts = Array.from(html.matchAll(/<script src="([^"]+)"/g), function (m) { return m[1]; });
 assert.strictEqual(new Set(scripts.map(function (s) { return s.split('?v=')[1]; })).size, 1);
 assert.ok(scripts.every(function (s) { return /\?v=\d{8}(-\d+)?$/.test(s); }));
+var labScripts = Array.from(read('media-lab/index.html').matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g), function (m) { return m[1]; });
+assert.deepStrictEqual(labScripts, scripts.slice(6,8).map(function (s) { return '../' + s; }));
 var names = scripts.map(function (s) { return s.split('?')[0]; });
 assert.deepStrictEqual(names.filter(function (s) { return !s.startsWith('workspace/'); }),
   ['styles/common.js','styles/vivid.js','styles/daily.js','evolve.js','prompt.js','auth.js','app.js']);
 assert.strictEqual(names[5], 'auth.js');
-assert.strictEqual(names.length, 13);
+assert.strictEqual(names.length, 17);
+assert.deepStrictEqual(names.slice(6, -1), ['catalog','media','files','sync','tagging','views','media-view','editor','submission','ui']
+  .map(function (key) { return 'workspace/' + key + '.js'; }));
 assert.ok(names.indexOf('workspace/editor.js') > names.indexOf('workspace/views.js'));
 assert.ok(names.indexOf('workspace/editor.js') < names.indexOf('workspace/ui.js'));
 assert.strictEqual(names[names.length-1], 'app.js');
@@ -350,6 +354,10 @@ async function modules() {
   await new Promise(setImmediate);
   b.dataset.do = 'add';
   el('library').click({ target: b });
+  assert.match(el('sheetBody').innerHTML, /上传图片/);
+  b.dataset.do = 'addType';
+  b.dataset.id = 'title';
+  el('sheet').click({ target: b });
   el('entryName').value = '设置往返';
   el('entryName').oninput();
   b.dataset.do = 'recognize';
@@ -375,6 +383,7 @@ async function modules() {
   }
   function draftEntry(text) {
     click('add');
+    click('addType','title');
     el('entryName').value = text;
     el('entryName').oninput();
     click('manual');

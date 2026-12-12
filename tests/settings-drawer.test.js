@@ -11,7 +11,7 @@ assert.deepStrictEqual(drawers.map(function (match) { return match[1]; }), ['she
 assert.match(page, /id="settingsModal"[\s\S]*id="settingsClose"[\s\S]*id="initialSetupHint" hidden>[\s\S]*id="setupLater">稍后配置/);
 assert.match(page, /id="library" class="library-layout" hidden>[\s\S]*?id="addDimension" data-do="addDimension"[^>]*disabled>[\s\S]*?添加维度\s*<\/button>/);
 
-function setup(savedKey, locked, withTransitions) {
+function setup(savedKey, locked, withTransitions, width) {
   var ids = {};
   var observer;
   var listeners = {}, timers = [], logos = [element(), element()];
@@ -153,9 +153,20 @@ function setup(savedKey, locked, withTransitions) {
   };
   context.window = context;
   vm.createContext(context);
+  var work;
+  if (width) {
+    var settingsQuery = ids.settingsModal.querySelector, settingsAll = ids.settingsModal.querySelectorAll;
+    work = require('./workspace-dom')(context,width);
+    ids.settingsModal.querySelectorAll = settingsAll;
+    ids.settingsModal.querySelector = function (s) { return settingsQuery(s) || work.el(s); };
+    context.crypto = require('crypto').webcrypto;
+    Array.from(page.matchAll(/<script src="(workspace\/[^"?]+)\?v=/g)).forEach(function (m) {
+      vm.runInContext(fs.readFileSync(m[1],'utf8'),context,{filename:m[1]});
+    });
+  }
   vm.runInContext(fs.readFileSync(path.resolve(__dirname, '..', 'app.js'), 'utf8'), context, { filename: 'app.js' });
   return {
-    ids: ids, doc: doc, backdrop: backdrop, storage: storage, statusLabel: statusLabel,
+    work: work, ids: ids, doc: doc, backdrop: backdrop, storage: storage, statusLabel: statusLabel,
     icon: icon, inputs: inputs, items: items, listeners: listeners, logos: logos, timers: timers, animations: animations, motion: motion, tokens: styleTokens,
     cancelled: cancelled, stars: stars,
     native: function (type, target) {
@@ -260,6 +271,29 @@ assert.strictEqual(doc.activeElement, ids.settingsBtn);
   assert.strictEqual(fresh.storage.apiKey, '');
   fresh.ids.settingsBtn.click();
   assert.strictEqual(fresh.ids.initialSetupHint.hidden, true);
+});
+// 真实的 app.js 首开设置与 Workspace.mount 共用页签。只在自动打开时放行。
+[1000,390].forEach(function (width) {
+  var current = setup('',true,false,width), work = current.work, el = work.el;
+  current.unlock();
+  assert.strictEqual(el('settingsModal').hidden,false);
+  assert.strictEqual(el('appWrap').getAttribute('data-initial'),'');
+  assert.strictEqual(el('.drawer-card').style.top,width === 390 ? '182px' : '');
+  current.ids.settingsClose.focus();
+  assert.ok(press(current.doc,'Tab',true));
+  assert.strictEqual(current.doc.activeElement,work.buttons[1]);
+  work.buttons[1].click();
+  assert.strictEqual(el('settingsModal').hidden,true);
+  assert.strictEqual(el('library').hidden,false);
+  assert.strictEqual(el('studio').hidden,true);
+  assert.strictEqual(current.doc.activeElement,work.buttons[1]);
+  assert.strictEqual(current.doc.body.style.overflow,'');
+  assert.strictEqual(el('.drawer-card').style.top,'');
+  assert.strictEqual(el('appWrap').getAttribute('data-initial'),undefined);
+  current.ids.settingsBtn.click();
+  work.buttons[0].click();
+  assert.strictEqual(el('settingsModal').hidden,false);
+  assert.strictEqual(el('studio').hidden,true);
 });
 var returning = setup('', false);
 assert.strictEqual(returning.ids.initialSetupHint.hidden, false);

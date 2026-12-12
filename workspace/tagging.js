@@ -35,12 +35,14 @@
       changed(d);
     };
     d.recognize = async function () {
-      if (closed || !d.text.trim()) return;
+      if (closed || (!d.picture && !d.text.trim())) return;
       invalidate();
       var ticket = revision, candidates = C.candidates(data);
       update('tagging');
       try {
-        var raw = await request(window.PromptEngine.buildTagMessages(d.text, candidates));
+        var engine = window.PromptEngine;
+        var raw = await request(d.picture ? engine.buildPhotoTagMessages(d.picture, candidates) :
+          engine.buildTagMessages(d.text, candidates), !!d.picture);
         if (ticket !== revision || closed) return;
         var ids = window.PromptEngine.parseTags(raw, candidates);
         d.automatic = ids.filter(function (id) {
@@ -52,6 +54,13 @@
         var code = ['config','timeout','http','network','empty','parse','service'].indexOf(e) >= 0 ? e : 'service';
         update('failed', code);
       }
+    };
+    d.photo = function (url) {
+      invalidate();
+      d.text = '';
+      d.picture = url || '';
+      if (url) return d.recognize();
+      update('empty');
     };
     d.input = function (text) {
       invalidate();
@@ -66,10 +75,11 @@
       d.manual = C.migrate(next, d.manual).filter(function (id) { return C.byId(next.values, id); });
       d.touched = C.migrate(next, d.touched);
       if (manualMode) d.manualMode();
+      else if (d.picture) d.recognize();
       else d.input(d.text);
     };
     d.manualMode = function () { invalidate(); update('manual'); };
-    d.close = function () { closed = true; invalidate(); };
+    d.close = function () { closed = true; d.picture = null; invalidate(); };
     return d;
   }
   W.draft = draft;

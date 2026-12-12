@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; media-src blob:; connect-src 'none'">
+<title>积累库 · 本机媒体检查</title>
+<style>
+body{font:16px/1.6 system-ui,sans-serif;max-width:46rem;margin:auto;padding:1rem;color:#172531;background:#fcfafb}
+h1{font-size:1.6rem}h2{font-size:1.1rem;margin-top:1.6rem}
+button{font:inherit;min-height:44px;border:1px solid #a68897;background:white;color:inherit;padding:6px 14px;margin:0 6px 8px 0;border-radius:10px}
+button:first-of-type{background:#482435;color:white}button:disabled{opacity:.55}
+progress{width:100%} img,video{display:block;max-height:30vh;max-width:100%;margin:8px auto}
+output{display:block;overflow-wrap:anywhere} [hidden]{display:none}
+</style>
+</head>
+<body>
+<h1>积累库 · 本机媒体检查</h1>
+<p>只用可丢弃的测试文件。一次选一份。本页不上传，不打标，不保存文件或检查记录。换文件或离开前请抄下结果。</p>
+<input type="file" id="file" accept="image/*,video/*" hidden>
+<button id="pick">选照片或视频</button><button id="clear">释放文件</button>
+<output id="summary" role="status">请先选择测试文件。</output>
+<img id="photo" hidden alt="检查方向与清晰度">
+<h2>本机回放</h2>
+<button id="original" disabled>播放本机原片</button><button id="preview" disabled>播放短预览</button>
+<input id="extra" type="file" accept="video/*" hidden><button id="other" disabled>另选短片</button>
+<video id="player" controls playsinline hidden></video>
+<output id="report"></output>
+<h2>分块读取</h2>
+<p>每次 8 MB，按顺序读取。读到一半可锁屏或切后台，回来点「继续」。留意页面是否重载、进度是否保留。</p>
+<button id="read" disabled>开始读取</button><button id="pause" disabled>暂停</button>
+<button id="ping">检查页面响应</button>
+<progress id="meter" max="1" value="0"></progress>
+<output id="state"></output><output id="events"></output>
+<h2>需要记录</h2>
+<p>设备、系统和浏览器版本、样本格式与大小、选取和处理用时、像素与方向、封面、回放和拖动、短片大小、总块数、锁屏前后进度、是否重载、是否卡顿、失败阶段和可用退路。记录中不要放文件名、画面或链接。</p>
+<script src="../workspace/catalog.js?v=20261212"></script>
+<script src="../workspace/media.js?v=20261212"></script>
+<script>
+(function () {
+  'use strict';
+  var M = window.Workspace.media, file, asset, job, offset, reading, paused, count, started, pings = 0;
+  function $(id) { return document.getElementById(id); }
+  function size(n) { return (n / 1048576).toFixed(2) + ' MB'; }
+  function event(text) { $('events').textContent += ' · ' + text; }
+  function release(el) {
+    var url = el.getAttribute('src');
+    if (el === $('player')) M.release(el);
+    else el.removeAttribute('src');
+    if (url) URL.revokeObjectURL(url);
+    el.hidden = true;
+  }
+  function clear() {
+    M.cancel(job);
+    job = file = asset = null;
+    reading = paused = false;
+    offset = count = $('meter').value = 0;
+    release($('player'));
+    release($('photo'));
+    ['read','pause','original','preview','other'].forEach(function (k) { $(k).disabled = true; });
+    $('read').textContent = '开始读取';
+    $('events').textContent = $('state').textContent = $('report').textContent = '';
+    $('summary').textContent = '请先选择测试文件。';
+  }
+  function clip() {
+    $('preview').disabled = !asset.clip;
+    $('report').textContent = asset.clip ? '短预览 ' + asset.clip.type + ' · ' + size(asset.clip.size) :
+      '未生成短片。可另选 30 MB 以内的短片，或只保留原件和可用封面。';
+  }
+  async function select(f, extra) {
+    if (!f) return;
+    if (!extra) clear();
+    else M.cancel(job);
+    var token = job = {}, t = Date.now();
+    var base = size(f.size) + ' · ';
+    var area = extra ? $('report') : $('summary');
+    area.textContent = base + '检查文件中…';
+    $('other').disabled = true;
+    try {
+      var a = await M.prepare(f,extra ? 'clip' : 'template',token,function (text) {
+        if (job === token) area.textContent = base + text;
+      });
+      if (job !== token) return;
+      if (extra) { asset.clip = a.source; clip(); return; }
+      file = f;
+      asset = a;
+      $('read').disabled = false;
+      var pic = a.thumb || a.cover;
+      if (pic) { $('photo').src = M.url(pic); $('photo').hidden = false; }
+      area.textContent = base + a.source.type + ' · ' + a.width + ' × ' + a.height + ' · ' +
+        ((Date.now() - t) / 1000).toFixed(1) + ' 秒 · ' + (a.video ? (pic ? '已取封面' : '无封面') : '已缩图');
+      $('original').disabled = !a.video;
+      if (a.video && f.size > M.limit) clip();
+    } catch (e) { if (token === job) area.textContent = base + M.message(e); }
+    finally { if (token === job) $('other').disabled = !asset || !asset.video || asset.source.size <= M.limit; }
+  }
+  function play(blob) {
+    var player = $('player');
+    release(player);
+    player.src = M.url(blob);
+    player.hidden = false;
+    var p = player.play();
+    if (p && p.catch) p.catch(function () { event('请用播放控件再试'); });
+  }
+  function pause() {
+    if (reading) paused = true;
+  }
+  async function read() {
+    if (!file || reading) return;
+    reading = true; paused = false;
+    var f = file;
+    if (!offset) started = Date.now();
+    $('read').disabled = true;
+    $('pause').disabled = false;
+    try {
+      while (!paused && f === file && offset < f.size) {
+        var n = (await M.bytes(f,offset,M.block)).length;
+        if (file !== f) return;
+        if (n !== Math.min(M.block,f.size-offset)) throw 'read';
+        count++;
+        offset += n;
+        $('meter').value = offset / f.size;
+        $('state').textContent = count + ' 块 · ' + size(offset) + ' / ' + size(f.size);
+        await new Promise(function (done) { setTimeout(done,40); });
+      }
+    } catch (e) { if (file === f) event('分块读取失败'); }
+    if (file !== f) return;
+    reading = false;
+    $('read').disabled = offset === f.size;
+    $('read').textContent = offset === f.size ? '读取完成' : '继续';
+    $('pause').disabled = true;
+    event((offset === f.size ? '完成' : '暂停') + ' · 用时 ' + ((Date.now()-started)/1000).toFixed(1) + ' 秒（含暂停）');
+  }
+  $('pick').onclick = function () { $('file').click(); };
+  $('other').onclick = function () { $('extra').click(); };
+  $('file').onchange = function () { select(this.files[0]); this.value = ''; };
+  $('extra').onchange = function () { select(this.files[0],true); this.value = ''; };
+  $('original').onclick = function () { play(asset.source); };
+  $('preview').onclick = function () { play(asset.clip); };
+  $('read').onclick = read;
+  $('pause').onclick = pause;
+  $('clear').onclick = clear;
+  $('ping').onclick = function () { this.textContent = '已响应 ' + (++pings) + ' 次'; };
+  document.addEventListener('visibilitychange',function () {
+    if (!job) return;
+    if (document.hidden) { pause(); $('player').pause(); }
+    event((document.hidden ? '离开' : '返回') + ' · 第 ' + count + ' 块');
+  });
+  window.addEventListener('pagehide',function (e) { if (!e.persisted) clear(); });
+})();
+</script>
+</body>
+</html>

@@ -97,6 +97,7 @@ module.exports = async function testLabels(W, el, click, store) {
   click('close');
   click('add');
   assert.match(el('draftTags').innerHTML, /场合/);
+  click('addType','title');
   el('entryName').value = '录入测试';
   el('entryName').oninput();
   click('manual');

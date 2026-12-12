@@ -42,39 +42,45 @@
       Object.keys(kinds).map(function (k) {
         if (!items && k === 'all') return '';
         var n = items && items.filter(function (a) { return k === 'all' || a.kind === k; }).length;
-        var locked = k !== 'title' && k !== 'body' && k !== 'all';
         return btn(items ? 'type' : 'addType', kinds[k] + (items ? '<span class="count">' + n + '</span>' : ''),
           'tab', k, 'role="tab" aria-selected="' + (k === current) + '" tabindex="' + (k === current ? 0 : -1) + '"' +
-          (locked ? ' disabled title="文字试用版暂未开放"' : '') + (items ? ' aria-label="' + kinds[k] + ' ' + n + ' 条"' : ''));
+          (items ? ' aria-label="' + kinds[k] + ' ' + n + ' 条"' : ''));
       }).join('') + '</div>';
   }
   function tools(data, tab, filters, items) {
     return tabs(tab, items) + '<div class="filter-row">' +
       btn('filter', '标签筛选' + (filters.length ? ' · ' + filters.length : ''), 'ghost-btn filter-trigger') +
       '<span class="count filter-trigger ell">' + (filters.length ? safe(tagsText(data, filters)) :
-        '共 ' + items.filter(function (a) { return tab === 'all' || tab === a.kind; }).length + ' 条') + '</span></div>' +
+        '共 ' + items.filter(function (a) { return tab === 'all' || tab === a.kind; }).length + ' 条') + '</span>' +
+      (filters.length ? btn('reset', '清除筛选', 'mini-action filter-trigger') : '') + '</div>' +
       '<div class="filters">' + picker(data, filters) + (filters.length ? btn('reset', '清除筛选', 'mini-action') : '') + '</div>';
   }
-  function tile(data, a, chosen, icons) {
-    var picked = chosen[a.kind] === a.id, phrase = C.phrase(a.text);
+  function tile(data, a, chosen, icons, urls) {
+    var picked = chosen[C.slot(a.kind)] === a.id, phrase = !a.files && C.phrase(a.text);
     var kind = kinds[a.kind] + (phrase ? ' · 句式' : '');
-    var meta = safe(tagsText(data, a.tags)), name = safe(a.text);
-    var sample = '<span class="text-sample ' + (a.kind === 'title' ? 'headline' : '') +
+    if (a.kind === 'template' && W.mediaView.movie(a)) kind += ' · 视频';
+    var meta = safe(tagsText(data, a.tags)), name = safe(a.files ? a.name : a.text);
+    var sample = a.files ? W.mediaView.art(a,urls,false) : '<span class="text-sample ' + (a.kind === 'title' ? 'headline' : '') +
       '"><span class="excerpt">' + words(a.text) + '</span></span>';
     return '<article class="tile' + (picked ? ' selected' : '') + '">' +
       btn('detail', '<span class="visual">' + sample + '<span class="tile-kind">' + kind + '</span></span>',
         'tile-open', a.id, 'aria-label="查看' + kind + ' ' + name + '"') +
       '<div class="tile-bottom"><div class="grow">' +
-      btn('copyItem', icons.copy + '复制' + (phrase ? '句式' : kind), 'mini-action', a.id) +
+      (a.files ? '<span class="tile-title ell" title="' + name + '">' + name + '</span>' :
+        btn('copyItem', icons.copy + '复制' + (phrase ? '句式' : kind), 'mini-action', a.id)) +
       '<span class="tile-meta ell" title="' + meta + '">' + (meta || '未加标签') + '</span></div>' +
       btn('choose', picked ? '已加入' : icons.plus + '加入', 'label-action', a.id,
         'aria-pressed="' + picked + '" aria-label="' + (picked ? '移出组合' : '加入组合') + ' ' + name + '"') + '</div></article>';
   }
-  function preview(data, chosen, icons) {
+  function preview(data, chosen, icons, urls, active) {
+    var source = C.byId(data.items,chosen.source);
+    var visual = C.byId(data.items,chosen[active]) || source || C.byId(data.items,chosen.template);
+    var thumb = visual && urls && urls.get(visual.files.cover || visual.files.thumb);
+    var frame = W.mediaView.visual(visual,chosen,icons,urls,source);
     var n = Object.keys(chosen).length, first;
     var out = '<header class="preview-head"><h2 class="panel-title">组合预览</h2>' +
       (n ? btn('clearMix', '清空', 'mini-action') : '') + '</header>' +
-      btn('media', icons.plus + '选图片、视频或成品模版', 'slot visual-slot', '', 'disabled title="文字试用版暂未开放"');
+      '<div id="mixVisual">' + frame + '</div>';
     ['title','body'].forEach(function (k) {
       var a = C.byId(data.items, chosen[k]);
       first = first || a;
@@ -83,22 +89,23 @@
         btn('jump', icons.plus + '选' + kinds[k], 'slot', k)) + '</div>';
     });
     return {
-      content: out + '<div class="copy-row"><span class="opt">' + (n ? '再选同类可替换' : '点素材下方的「加入」开始组合') +
-        '</span>' + (n ? btn('copyMix', icons.copy + '复制文字', 'act act-solid') : '') + '</div>',
-      bar: '<div class="grow"><strong class="ell">已选 ' + n + ' 项</strong><span class="ell opt">' +
-        (first ? safe(first.text) : '点「加入」试搭素材') + '</span></div>' + btn('peek', '组合预览', 'act act-solid'),
+      frame: frame, content: out + '<div class="copy-row"><span class="opt">' + (n ? '再选同类可替换' : '点素材下方的「加入」开始组合') +
+        '</span>' + (first ? btn('copyMix', icons.copy + '复制文字', 'act act-solid') : '') + '</div>',
+      bar: (thumb ? '<img alt="" src="' + safe(thumb) + '">' : '') + '<div class="grow"><strong class="ell">已选 ' + n + ' 项</strong><span class="ell opt">' +
+        (first ? safe(first.text) : visual ? safe(visual.name) : '点「加入」试搭素材') + '</span></div>' + btn('peek', '组合预览', 'act act-solid'),
       foot: (n ? btn('clearMix', '清空') : '') + btn('close', '继续挑选', 'cta')
     };
   }
-  function add(kind) {
-    return tabs(kind) + '<label class="field-label" for="entryName">' + (kind === 'title' ? '标题' : '正文') + '</label>' +
+  function add(kind, icon) {
+    return tabs(kind) + (C.media(kind) ? W.mediaView.input(kind,icon) : '<label class="field-label" for="entryName">' + (kind === 'title' ? '标题' : '正文') + '</label>' +
       '<p class="field-help">停笔后，这段文字和可选的颜色、风格标签会发给设置中的模型自动填标，可能产生模型费用。原文会按输入保存。</p>' +
       (kind === 'title' ? '<input class="control" id="entryName" placeholder="写一句标题">' :
-        '<textarea class="control" id="entryName" rows="5" placeholder="写一段文案"></textarea>') +
+        '<textarea class="control" id="entryName" rows="5" placeholder="写一段文案"></textarea>')) +
       '<div class="field-help" id="tagState" role="status"></div><h3 class="field card-title">标签 <span class="opt">可选</span></h3>' +
       '<div id="draftTags"></div>';
   }
   function tagState(d) {
+    if (d.video) return '视频标签由你手选';
     if (d.status === 'empty') return '';
     if (d.status === 'tagging') return '填标签中…';
     if (d.status === 'manual') return '手动选择标签' + btn('recognize', '重新识别', 'mini-action');
@@ -107,7 +114,8 @@
     return (d.automatic.length ? '已自动填入 ' + d.automatic.length + ' 项，可修改' +
       btn('undo', '撤销自动填入', 'mini-action') : '没有自动填入的标签，可手选') + btn('recognize', '重新识别', 'mini-action');
   }
-  function detail(data, a, icons) {
+  function detail(data, a, icons, urls) {
+    if (a.files) return W.mediaView.detail(data,a,icons,urls);
     return '<div class="sheet-text words ' + (a.kind === 'title' ? 'card-title' : '') + '">' + words(a.text) + '</div>' +
       '<div class="pane-actions">' + btn('copyItem', icons.copy + '复制', 'act act-solid', a.id) +
       btn('phrase', icons.pen + (C.phrase(a.text) ? '编辑句式' : '转为句式'), 'act act-ghost', a.id) +
@@ -164,7 +172,7 @@
     }
     function summary(s) {
       var names = (s.dims || []).concat(s.tags || [], s.named || []).map(function (v) { return v.name; });
-      return [s.item && s.item.text, s.selected && ('已选 ' + (s.selected.join('、') || '无')),
+      return [s.item && (s.item.files ? kinds[s.item.kind] : s.item.text), s.selected && ('已选 ' + (s.selected.join('、') || '无')),
         names.filter(function (v, i) { return names.indexOf(v) === i; }).join('、'),
         s.target && '目标 ' + s.target.name, s.impact && '影响 ' + s.impact.items.length + ' 条',
         s.impact && s.impact.repeated.length && '同名 ' + s.impact.repeated.join('、')].filter(Boolean).join(' · ') || '无';
@@ -172,6 +180,6 @@
     return '<p class="field-help words">编辑时为「' + safe(summary(diff.before)) + '」\n最新版为「' +
       safe(summary(diff.remote)) + '」</p>';
   }
-  W.views = { btn: btn, words: words, kinds: kinds, picker: picker, tools: tools, tile: tile, preview: preview,
+  W.views = { safe: safe, btn: btn, words: words, kinds: kinds, picker: picker, tools: tools, tile: tile, preview: preview,
     add: add, tagState: tagState, detail: detail, pattern: pattern, manage: manage, label: label, diffText: diffText };
 })();

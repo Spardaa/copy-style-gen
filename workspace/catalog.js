@@ -72,6 +72,23 @@
     return typeof text === 'string' && !!text.trim() &&
       (kind === 'body' || (kind === 'title' && !/[\r\n\u2028\u2029]/.test(text)));
   }
+  function media(kind) { return ['image','video','template'].indexOf(kind) >= 0; }
+  function slot(kind) { return kind === 'image' || kind === 'video' ? 'source' : kind; }
+  function validMedia(item, ids) {
+    var f = item.files, source = f.source, video = /^video\//.test(source.type);
+    if (!validText('title',item.name) || (item.kind !== 'template' && item.kind !== (video ? 'video' : 'image'))) return false;
+    if (video ? f.thumb || source.size > 2147483648 : !f.thumb || f.cover || f.clip || source.size > 52428800) return false;
+    if (f.clip && (source.size <= 31457280 || f.clip.size > 31457280)) return false;
+    return Object.keys(f).every(function (role) {
+      var m = f[role], movie = role === 'clip' || (role === 'source' && video);
+      if (['source','thumb','cover','clip'].indexOf(role) < 0 || m.role !== role ||
+          !validId(m.id) || ids[m.id] || !validId(m.operationId) || m.operationId !== source.operationId ||
+          !(m.size > 0 && m.size % 1 === 0) || !/^[0-9a-f]{8}(-[0-9a-f]{8})*$/.test(m.checksum) ||
+          m.checksum.split('-').length !== Math.ceil(m.size / 8388608)) return false;
+      ids[m.id] = 'file';
+      return movie ? /^video\/(mp4|quicktime|webm)$/.test(m.type) : /^image\/(jpeg|png|gif|webp)$/.test(m.type);
+    });
+  }
   function validId(k) { return typeof k === 'string' && /^[a-zA-Z0-9-]+$/.test(k) && !(k in Object.prototype); }
   function valid(data, version) {
     try {
@@ -95,8 +112,9 @@
         return register(v, 'tag') && ids[v.dim] === 'dim' &&
           (v.role === 'manual' || byId(data.dims, v.dim).roles.indexOf(v.role) !== -1);
       }) && data.items.every(function (a) {
-        return register(a, 'item') && validText(a.kind, a.text) && validText(a.kind, a.original) &&
-          (a.text === a.original || phrase(a.text)) && unique(a.tags).length === a.tags.length &&
+        return register(a, 'item') && (media(a.kind) ? validMedia(a,ids) :
+          !a.files && validText(a.kind, a.text) && validText(a.kind, a.original) &&
+          (a.text === a.original || phrase(a.text))) && unique(a.tags).length === a.tags.length &&
           a.tags.every(function (k) { return ids[k] === 'tag'; });
       }) && Object.keys(data.aliases).every(function (k) {
         return validId(k) && !ids[k] && ['dim','tag'].indexOf(ids[data.aliases[k]]) !== -1;
@@ -168,7 +186,7 @@
       } else {
         if (!item) throw 'invalid';
         item.tags = change.item.tags.slice();
-        item.text = change.item.text;
+        if (!item.files) item.text = change.item.text;
       }
     } else if (change.type === 'dim' || change.type === 'tag') label(next, change);
     else throw 'invalid';
@@ -213,7 +231,7 @@
   }
 
   W.uid = uid;
-  W.catalog = { initial: initial, copy: copy, same: same, valid: valid, byId: byId, values: values,
+  W.catalog = { media: media, slot: slot, initial: initial, copy: copy, same: same, valid: valid, byId: byId, values: values,
     resolve: resolve, migrate: migrate, candidates: candidates, filtered: filtered, mix: mix,
     phrase: phrase, validText: validText, impact: impact, apply: apply, differences: differences };
 })();

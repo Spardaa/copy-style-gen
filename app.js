@@ -76,7 +76,7 @@
     { tab: $('tab-about'), pane: $('pane-about') }
   ];
   var activeTab = 0;
-  var settingsTrigger, resumeWorkspace;
+  var settingsTrigger, resumeWorkspace, initialModules;
   var previousOverflow;
 
   function readCount() {
@@ -356,6 +356,13 @@
     if (!settingsTabs[1].pane.hidden) renderLibPanel();
   }
 
+  // 自动提示时只放行模块页签。若抽屉会压住页签，就从页签下方开始。
+  function fitInitialSettings() {
+    if (!initialModules) return;
+    var card = drawer.querySelector('.drawer-card');
+    var last = initialModules[initialModules.length - 1].getBoundingClientRect();
+    card.style.top = last.right > window.innerWidth - card.offsetWidth ? Math.ceil(last.bottom) + 'px' : '';
+  }
   function openSettings(trigger, index, initial) {
     if ($('sheet') && !$('sheet').hidden && window.Workspace) return;
     if ($('initialSetupHint')) $('initialSetupHint').hidden = !initial;
@@ -363,12 +370,30 @@
     previousOverflow = document.body.style.overflow;
     drawer.hidden = false;
     document.body.style.overflow = 'hidden';
+    if (initial && window.Workspace) {
+      var modules = document.querySelectorAll('.modules [data-go]');
+      if (modules.length) {
+        initialModules = Array.prototype.slice.call(modules);
+        $('appWrap').setAttribute('data-initial', '');
+        drawer.querySelector('.drawer-card').setAttribute('aria-modal', 'false');
+        fitInitialSettings();
+        window.addEventListener('resize', fitInitialSettings);
+      }
+    }
     selectTab(index);
     settingsTabs[index].tab.focus();
   }
 
   function closeSettings() {
     drawer.hidden = true;
+    if (initialModules) {
+      initialModules = null;
+      window.removeEventListener('resize', fitInitialSettings);
+      $('appWrap').removeAttribute('data-initial');
+      var card = drawer.querySelector('.drawer-card');
+      card.style.top = '';
+      card.setAttribute('aria-modal', 'true');
+    }
     document.body.style.overflow = previousOverflow;
     if (resumeWorkspace) {
       var resume = resumeWorkspace;
@@ -394,6 +419,13 @@
     var focusable = Array.prototype.filter.call(drawer.querySelectorAll('button, input, select, [tabindex]'), function (el) {
       return !el.disabled && el.tabIndex >= 0 && el.getClientRects().length;
     });
+    if (initialModules) {
+      focusable = initialModules.concat(focusable);
+      var position = focusable.indexOf(document.activeElement);
+      e.preventDefault();
+      focusable[(position + focusable.length + (e.shiftKey ? -1 : 1)) % focusable.length].focus();
+      return;
+    }
     var current = focusable.indexOf(document.activeElement);
     var edge = e.shiftKey ? 0 : focusable.length - 1;
     if (focusable.length && (current === -1 || current === edge)) {
@@ -1608,11 +1640,20 @@
     if (window.Workspace && window.Workspace.mount) {
       window.Workspace.mount({
         icons: ICONS, copy: copyText,
+        dismissSetup: function (button) {
+          if (!initialModules || initialModules.indexOf(button) < 0) return;
+          settingsTrigger = button;
+          closeSettings();
+        },
         configure: function (resume) {
           resumeWorkspace = resume;
           openSettings($('settingsBtn'), 0);
         },
-        tag: function (messages) { return callLLMCore(messages, 0.2, 900, { tagging: true, timeoutMs: 30000 }); }
+        tag: function (messages, photo) {
+          var options = { tagging: true, timeoutMs: 30000 };
+          if (photo) options.model = $('visionModel').value.trim() || DEFAULT_VISION_MODEL;
+          return callLLMCore(messages, 0.2, 900, options);
+        }
       });
     }
   }

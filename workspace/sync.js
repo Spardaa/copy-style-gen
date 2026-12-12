@@ -24,6 +24,7 @@
       });
     }
     return {
+      files: W.files && W.files.memory(request),
       list: function (offset, limit) {
         return request('list', offset, function () { return versions.slice(offset, offset + limit); });
       },
@@ -47,9 +48,9 @@
   };
   function client(store, notify, interval) {
     var data = null, highest = -1, readonly = false, readNumber = 0, reading, review;
-    function begin(base, itemIds, files, reading) {
+    function begin(base, itemIds, files, reading, existingId) {
       files = files || [];
-      var op = { base: base, attempt: 0, clashes: 0, operationId: W.uid(),
+      var op = { base: base, attempt: 0, clashes: 0, operationId: existingId || W.uid(),
         itemIds: itemIds || [], fileIds: files.map(function () { return W.uid(); }),
         totalBytes: files.reduce(function (n, f) { return n + f.size; }, 0), sentBytes: 0 };
       if (reading) op.read = true;
@@ -58,6 +59,8 @@
       return op;
     }
     function state(op, name, error, diff) {
+      // 核对重读可能修正了同版中此前不相符的原件信息，不能回退更高版本。
+      if (name === 'saved' && op.registered && op.base.version === highest) data = op.base;
       var next = actions[name].slice();
       if (name === 'uncertain' && op.retryable) next.push('retry');
       if (name === 'readonly' && error === 'corrupt') next.push('restore');
@@ -68,6 +71,7 @@
         totalBytes: op.totalBytes, itemIds: op.itemIds.slice(), fileIds: op.fileIds.slice(),
         version: op.target ? op.target.version : (op.base ? op.base.version : null),
         next: next, error: error || null, differences: diff || null };
+      if (op.plan) store.files.active(op.operationId, ['uploading','registering','uncertain','paused','conflict'].indexOf(name) >= 0);
       if (notify) notify(op.result);
       return op.result;
     }
@@ -121,8 +125,18 @@
       op.retryable = !!retryable;
       return state(op, 'uncertain', 'verify');
     }
-    function cancelled(op) { return state(op, op.completeFile ? 'unregistered' : 'cancelled'); }
+    function cancelled(op) { return state(op, op.completeFile || op.hasSource ? 'unregistered' : 'cancelled'); }
     function cancel(op) {
+      if (op.aborting) return op.aborting;
+      if (op.fileCheck && op.result.state === 'registering') {
+        op.cancelRequested = true;
+        op.attempt++;
+        return uncertain(op);
+      }
+      if (op.plan && ['uploading','paused','conflict'].indexOf(op.result.state) >= 0) {
+        op.aborting = transfers.cancel(op).then(function (r) { op.aborting = null; return r; });
+        return op.aborting;
+      }
       if (op.read && op === reading && op.result.state === 'reading') readNumber++;
       if (op.result.state === 'uncertain' || (op.result.state === 'registering' && op.target)) {
         op.cancelRequested = true;
@@ -156,6 +170,7 @@
         try {
           var newest = await latest();
           if (ticket !== op.attempt) return op.result;
+          if (op.plan && newest.operations[op.operationId]) return transfers.recognized(op,newest);
           if (newest.operations[op.operationId] || newest.version >= target.version) return uncertain(op);
           await new Promise(function (done) { setTimeout(done, interval == null ? 600 : interval); });
           if (ticket !== op.attempt) return op.result;
@@ -170,6 +185,11 @@
       if (ticket !== op.attempt) return op.result;
       if (!C.valid(found, target.version)) return uncertain(op);
       if (found.operation === op.operationId) {
+        // 同一原件被另一端从盘点找回且抢先建版时，以读回的登记为准。
+        if (op.plan && op.occupied) {
+          accept(found);
+          return transfers.recognized(op,found);
+        }
         if (!C.same(found, target)) return uncertain(op);
         accept(found);
         if (op.restore) {
@@ -179,7 +199,7 @@
         return state(op, 'saved');
       }
       accept(found);
-      if (found.operations[op.operationId]) return uncertain(op);
+      if (found.operations[op.operationId]) return op.plan ? transfers.recognized(op,found) : uncertain(op);
       if (op.restore) return state(op, 'conflict', null, { before: op.base, remote: found });
       if (op.cancelRequested) return cancelled(op);
       op.clashes++;
@@ -187,8 +207,9 @@
     }
     async function write(op, ticket) {
       var target = op.target;
+      op.occupied = false;
       try { await store.create(target.version, target); }
-      catch (e) { /* 回信不能证明提交结果，以读回为准。 */ }
+      catch (e) { if (ticket === op.attempt) op.occupied = e === 409; }
       if (ticket !== op.attempt) return op.result;
       return verify(op, ticket, false);
     }
@@ -209,7 +230,7 @@
         return state(op, op.completeFile ? 'unregistered' : 'failed', 'read');
       }
       if (ticket !== op.attempt) return op.result;
-      if (d.operations[op.operationId]) return uncertain(op);
+      if (d.operations[op.operationId]) return op.plan ? transfers.recognized(op,d) : uncertain(op);
       op.target = null;
       if (readonly) return state(op, 'readonly', readonly);
       if (!op.base || !C.valid(op.base, op.base.version)) return state(op, 'failed', 'read');
@@ -221,13 +242,25 @@
       return write(op, ticket);
     }
     function save(op, change) {
+      if (op.result.state === 'editable' && op.plan && !op.completeFile) {
+        if (readonly) return Promise.resolve(state(op,'readonly',readonly));
+        op.change = C.copy(change);
+        op.change.item.files = {};
+        return transfers.upload(op);
+      }
+      if (change.create && change.item && C.media(change.item.kind) && !op.plan && op.result.state === 'editable') {
+        return Promise.resolve(state(op,'failed','invalid'));
+      }
       if (op.result.state !== 'editable' || (op.fileIds.length && !op.completeFile)) return Promise.resolve(op.result);
       op.change = C.copy(change);
       state(op, 'registering');
       return prepare(op, ++op.attempt);
     }
     async function check(op) {
-      if (op.result.state !== 'uncertain' || !op.target) return op.result;
+      if (op.result.state !== 'uncertain') return op.result;
+      // 上传或登记前的核对尚未选定目录版号，仍能按原件和操作编号查最新目录。
+      if (op.plan && (op.fileCheck || !op.target)) return transfers.check(op);
+      if (!op.target) return op.result;
       op.retryable = false;
       var ticket = ++op.attempt;
       state(op, 'registering');
@@ -243,11 +276,17 @@
       }
       if (['failed','paused','unregistered'].indexOf(op.result.state) < 0) return op.result;
       if (!op.change) return state(op, 'editable');
+      if (op.plan) {
+        op.cancelRequested = false;
+        op.clashes = 0;
+        op.target = null;
+        return transfers.upload(op);
+      }
       op.clashes = 0;
       state(op, 'registering');
       return prepare(op, ++op.attempt);
     }
-    // 单独的只读恢复路径，预览时不写。试用目录只有文字。
+    // 单独的只读恢复路径，预览时不写。
     async function restore(version) {
       var op = begin(data);
       if (!op.operationId) return op;
@@ -258,6 +297,9 @@
       try {
         var good = await store.get(version);
         if (!C.valid(good, version)) throw 'invalid';
+        if (good.items.some(function (item) {
+          return item.files && Object.keys(item.files).some(function (k) { return !store.files || !store.files.blob(item.files[k]); });
+        })) throw 'invalid';
         op.base = good;
         op.restore = highest;
         op.itemIds = good.items.map(function (a) { return a.id; });
@@ -291,6 +333,7 @@
       return reading && cancel(reading);
     }, begin: begin, save: save, check: check, reviewRestore: reviewRestore,
       retry: retry, cancel: cancel, progress: progress, history: history, restore: restore, confirmRestore: confirmRestore };
+    var transfers = store.files && W.files.client(store.files,api,state,prepare,latest,interval);
     return api;
   }
   W.sync = { client: client, memory: memory, filename: filename };
