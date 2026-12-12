@@ -40,8 +40,8 @@
   --t-enter: 240ms;
   --t-theme: 220ms;
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
-  /* 切换风格的动画：新主题从被点的切换项晕开，外沿带一圈光环。要调快慢、节奏、边的软硬，改这三个值 */
-  --theme-wave-duration: 1300ms;
+  /* 风格切换：小蝶从风格图标飞回品牌字标。 */
+  --theme-wave-duration: 900ms;
   --theme-wave-ease: cubic-bezier(0.42, 0, 0.58, 1);
   --theme-wave-feather: 48px;
 }
@@ -83,7 +83,7 @@
   --num-bg: var(--surface-3);
   --num-fg: var(--fg);
   --num-track: 0.02em;
-  /* 切到本风格时，跟着一起扩散的那圈光环 */
+  /* 切到本风格时，蝶翼和轨迹的颜色 */
   --theme-wave-ring: rgba(226, 72, 134, 0.95);
   --theme-wave-ring-glow: rgba(255, 150, 200, 0.55);
 }
@@ -127,7 +127,7 @@
   --seg-active-bg: transparent;
   --seg-active-fg: #16222E;
   --seg-active-shadow: none;
-  /* 切到本风格时，跟着一起扩散的那圈光环 */
+  /* 切到本风格时，蝶翼和轨迹的颜色 */
   --theme-wave-ring: rgba(70, 188, 230, 0.95);
   --theme-wave-ring-glow: rgba(70, 188, 230, 0.5);
 }
@@ -558,8 +558,8 @@ textarea.control { resize: vertical; min-height: 72px; }
   .panel-output { min-height: 0; }
 }
 @media (max-width: 560px) {
-  /* 窄屏路程短，切换动画也相应更短、柔边更窄 */
-  :root { --pad-page: 16px; --pad-panel: 18px; --theme-wave-duration: 950ms; --theme-wave-feather: 36px; }
+  /* 窄屏飞行路程短，提前落到字标上。 */
+  :root { --pad-page: 16px; --pad-panel: 18px; --theme-wave-duration: 680ms; --theme-wave-feather: 36px; }
   .masthead { padding-top: 16px; }
   .brand { gap: 10px; }
   .brand-logo { width: 112px; height: 74px; }
@@ -581,41 +581,295 @@ textarea.control { resize: vertical; min-height: 72px; }
   .tabs { padding: 0 18px; }
 }
 
-/* ============================================================
-   动效降级：减少动效时去掉位移与旋转，只保留淡入
-   ============================================================ */
-/* ---- 切换风格：新主题从被点的切换项晕开盖过旧主题（动画在脚本里，参数是 --theme-wave-*）；不支持或系统要求减弱动效时直接切换 ---- */
-::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
-::view-transition-old(root) { z-index: 1; }
-::view-transition-new(root) { z-index: 10; }
-/* 柔边：新主题的边缘往外淡出 --theme-wave-feather 这么宽，不再是一条硬线把卡片切开。遮罩不起作用的浏览器里由脚本给的裁剪圆兜底，变成硬边的圆 */
-::view-transition-new(root) {
-  mask-image: radial-gradient(circle closest-side, #000 calc(100% - var(--theme-wave-feather, 48px)), transparent 100%);
-  mask-repeat: no-repeat;
+/* 风格切换：网页本身负责接收点击，飞行层只在页头绘制。 */
+:root[data-switching="direct"] *,
+:root[data-switching="direct"] *::before,
+:root[data-switching="direct"] *::after { transition: none !important; }
+:root[data-switching="flight"] .seg-item.is-active .seg-icon {
+  animation: open-symbol var(--t-enter) var(--ease-out) both;
 }
-/* 跟着柔边一起扩散的那圈光环。光环是页面里一个看不见的圆环（.theme-wave），过渡期间不画它自己的快照，只画它所在组的边框和外发光；
-   组的尺寸由浏览器在「过渡前的小圆」和「过渡后的大圆」之间补间，所以环的粗细不随大小变。颜色 --theme-wave-ring、--theme-wave-ring-glow 跟主题走 */
-.theme-wave {
-  position: fixed; left: 0; top: 0; width: 0; height: 0; border-radius: 50%;
-  pointer-events: none; opacity: 0;
-  view-transition-name: theme-wave;
+:root[data-switching="flight"] .seg[data-active="0"] .seg-thumb,
+:root[data-switching="flight"] .seg-item.is-active .seg-body::after {
+  transform-origin: left center;
+  animation: mark-style var(--t-enter) var(--ease-out) both;
 }
-::view-transition-group(theme-wave) {
-  z-index: 100; border-radius: 50%;
-  border: 2px solid var(--theme-wave-ring);
-  box-shadow: 0 0 0 1px var(--theme-wave-ring), 0 0 28px 8px var(--theme-wave-ring-glow), inset 0 0 18px 3px var(--theme-wave-ring-glow);
-  animation-duration: var(--theme-wave-duration);
-  animation-timing-function: var(--theme-wave-ease);
+@keyframes mark-style {
+  from { transform: scaleX(.28); }
+  to { transform: scaleX(1); }
 }
-::view-transition-old(theme-wave), ::view-transition-new(theme-wave) { display: none; }
+@keyframes open-symbol {
+  from { transform: scale(.62) rotate(-36deg); }
+  to { transform: scale(1) rotate(0); }
+}
+/* 飞到字标时才交接颜色。旧字标绝对定位，交接不改变版面宽度。 */
+:root[data-switching="flight"] .brand { position: relative; }
+:root[data-switching="flight"][data-theme="luxe"] .brand-logo.logo-pink,
+:root[data-switching="flight"][data-theme="y2k"] .brand-logo.logo-blue {
+  position: absolute; display: block; left: 0; top: 50%; transform: translateY(-50%);
+  pointer-events: none;
+}
+.flight, .flight * { pointer-events: none; }
+.flight {
+  position: fixed; z-index: 20; left: 0; top: 0; width: 100%;
+  overflow: visible; color: var(--theme-wave-ring); fill: var(--fg);
+}
+.flight-trail { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+:root[data-theme="luxe"] .flight-trail { stroke-width: 1; }
+.flight-stars { fill: currentColor; stroke: var(--surface); stroke-width: 1.3; paint-order: stroke; }
+.flight-wing { stroke-linejoin: round; stroke-linecap: round; }
+.flight-wing .glass { fill: var(--surface-3); }
+.flight-wing .tint { fill: currentColor; }
+.flight-wing .spot { fill: var(--surface); }
+.flight-wing .vein { stroke: var(--fg); stroke-width: .95; fill: none; }
+.flight-wing .edge { stroke: var(--surface); stroke-width: 1.15; }
+.flight-wing .body-line { fill: none; stroke: var(--fg); stroke-width: 1.05; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
   .drawer-card { animation-name: fade; }
 }
+
+/* 工作台页头与创作积累库 */
+.masthead { padding-block: 12px; }
+.masthead-inner { grid-template-columns: auto 1fr minmax(286px, 330px) auto; gap: 10px 26px; }
+.brand-logo { width:104px; height:69px; }
+.brand-sub { font:600 var(--fs-h3)/1.4 var(--font-display); color:var(--fg); white-space:nowrap }
+.modules { grid-column:2; grid-row:1; padding:0; border:0; gap:8px; }
+.modules .tab { font-size:var(--fs-lead); white-space:nowrap }
+.masthead .api-pill { max-width:clamp(140px,20vw,280px) }
+.masthead .seg { grid-column:3; grid-row:1; }
+.masthead .topbar-actions { grid-column:4; grid-row:1 }
+.masthead .seg-body, :root[data-theme="luxe"] .masthead .seg-body { justify-content:center; gap:10px; min-height:44px; padding:8px; }
+:root[data-theme="luxe"] .masthead .seg-body { min-height:58px; }
+:root[data-theme="luxe"] .masthead .seg-item.is-active .seg-body::after { bottom:6px; }
+.masthead .seg-icon, :root[data-theme="luxe"] .masthead .seg-icon { width:20px; height:20px; }
+.seg-name { font-size:var(--fs-lead); }
+.seg-desc, [data-page="library"] .style-note { display:none }
+.style-note { grid-column:1/-1; grid-row:auto; max-width:none; text-align:right; font-size:var(--fs-small) }
+.columns { margin-top:0 }
+.library-layout { display:grid; grid-template-columns:minmax(0, 1fr) 346px; gap:var(--gap-col); align-items:start }
+.library-layout > *, .tile, .tag-line > *, .compose-line > *, .catalog-head > *, .drawer-card, .words, .panel { min-width:0 }
+.catalog-head, .preview-head, .row, .sheet-foot, .compose-line, .pair-buttons, .tag-line, .tag-list, .phone-head { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+.catalog-head h2, .preview-head h2, .grow { flex:1; min-width:0 }
+.catalog-head h2, .dim h3 { overflow-wrap:anywhere }
+.catalog-head h2 { white-space:nowrap }
+.catalog-head .count { display:inline-block }
+.library-layout button:disabled, #sheet button:disabled { opacity:.55; cursor:not-allowed }
+#initialSetupHint { margin-top:0 }
+#initialSetupHint .link-btn { min-height:36px }
+.catalog-tools { display:flex; align-items:center; gap:12px; margin-top:12px }
+.catalog-tools .label-action { flex:none; height:36px; color:var(--accent-deep); background:var(--surface-2) }
+#libraryState { flex:1; min-width:0; margin:0; overflow-wrap:anywhere }
+#tagState { margin-top:12px; overflow-wrap:anywhere }
+#libraryState .mini-action, #tagState .mini-action { height:auto; max-width:100%; white-space:normal }
+.catalog-head .cta, .sheet-foot .cta, .dim-tools .cta { width:auto; margin:0; height:42px; font-size:var(--fs-body); padding-inline:18px; gap:6px }
+.catalog-head .ghost-btn { height:42px }
+.icon.plus { transform:rotate(45deg); stroke-width:2.3 }
+.type-tabs { padding:0; margin:16px 0 0; gap:6px; flex-wrap:wrap }
+.type-tabs .tab { padding:0 10px; white-space:nowrap }
+.type-tabs .tab:first-child { padding-left:0 }
+.type-tabs .tab:first-child::after { left:0 }
+.type-tabs .count { margin-left:5px; font-size:var(--fs-caption); font-variant-numeric:tabular-nums; }
+.tab[aria-selected=true] .count { color:var(--accent) }
+.filters { display:flex; gap:10px 28px; flex-wrap:wrap; margin:16px 0 20px }
+.tag-line { gap:8px; align-items:baseline; }
+.filters .chip.pick span { min-width:0; white-space:normal; overflow-wrap:anywhere }
+.filters .tag-line:first-child { flex-basis:100% }
+.filters .mini-action { margin-left:auto }
+.preview .label-action { margin-left:0; }
+#browseTools { scroll-margin-top:16px; }
+.tag-name { font-size:var(--fs-small); color:var(--muted); margin-right:4px; overflow-wrap:anywhere }
+.tag-list { gap:7px; }
+.chip.pick { height:auto; min-height:30px; padding:4px 12px; max-width:100%; overflow-wrap:anywhere }
+.chip.pick[aria-pressed=true] { border-color:var(--accent); color:var(--accent-deep); background:var(--surface-2); font-weight:600 }
+.swatch { display:inline-block; width:13px; height:13px; border-radius:50%; flex:none; box-shadow:inset 0 0 0 1px var(--scrim) }
+.filters .tag-list { display:contents }
+.mini-action { padding:0 6px; height:32px; color:var(--accent-deep); font-size:var(--fs-small); border:none; background:none; cursor:pointer; white-space:nowrap }
+.mini-action:hover { text-decoration:underline }
+.tile-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:22px 16px; }
+.tile { position:relative; display:flex; flex-direction:column }
+.tile-open { background:none; border:0; cursor:pointer; padding:0; text-align:left; width:100%; border-radius:var(--r-ctrl) }
+.tile-open:hover .visual, .tile-open:focus-visible .visual { box-shadow:0 0 0 2px var(--border-strong); }
+.tile.selected .visual { box-shadow:0 0 0 2px var(--accent) }
+.tile-open .visual { transition:box-shadow var(--t-state) var(--ease-out) }
+.visual { position:relative; display:block; aspect-ratio:1.3; overflow:hidden; border-radius:var(--r-ctrl); background:var(--surface-2); isolation:isolate }
+.visual > .text-sample { position:absolute; inset:0 }
+.tile-kind { position:absolute; top:9px; left:9px; padding:3px 9px; background:var(--surface); color:var(--fg); font-size:var(--fs-caption); font-weight:600; border-radius:var(--r-pill); line-height:1.45 }
+.tile-bottom { display:flex; gap:6px; margin-top:10px; align-items:center }
+.ell { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block }
+.tile-title { font-size:var(--fs-body); font-weight:600; line-height:1.5; }
+.tile-meta { margin-top:3px; color:var(--muted); font-size:var(--fs-caption); line-height:1.5 }
+.tile .mini-action { padding:0; display:flex; align-items:center; gap:5px; height:22px; font-weight:600; color:var(--fg) }
+.tile .mini-action .icon { width:14px; height:14px }
+.tile .label-action { margin-left:0; flex:none; height:32px; gap:3px; padding:0 9px }
+.selected .label-action { background:var(--surface-2); border-color:var(--accent); color:var(--accent-deep) }
+.text-sample { display:flex; align-items:center; padding:36px 15px 8px; border:var(--bw) solid var(--card-border); border-radius:inherit; background:var(--card-fill); }
+:root[data-theme="luxe"] .text-sample { background:var(--bg) }
+.excerpt { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:4; overflow:hidden; white-space:pre-line; overflow-wrap:anywhere; font-size:var(--fs-small); line-height:1.65; }
+.headline .excerpt { text-wrap:balance; font:600 var(--fs-h3)/1.6 var(--font-display); -webkit-line-clamp:3 }
+.blank { display:inline-block; max-width:100%; overflow-wrap:anywhere; color:var(--accent-deep); font-weight:600 }
+.preview { position:sticky; top:16px; max-height:calc(100vh - 32px); overflow-y:auto; overscroll-behavior:contain }
+.preview-head { min-height:36px; margin-bottom:12px; }
+.compose-line { flex-wrap:nowrap; gap:6px; margin-top:12px; }
+.compose-line .chip { padding-left:9px; max-width:100%; }
+.compose-line .chip[aria-pressed=true] { background:var(--surface-2); color:var(--accent-deep); border-color:var(--border-strong) }
+.compose-line .chip em { font-style:normal; }
+.compose-line .mini-action { margin-left:auto }
+.words { white-space:pre-wrap; overflow-wrap:anywhere; }
+.words.card-lines { margin-top:0; padding-left:10px }
+.remove-item { border:0; border-radius:var(--r-ctrl); width:30px; height:30px; background:transparent; color:var(--muted); flex:none; padding:0 }
+.remove-item .icon { width:14px; height:14px }
+.copy-row { border-top:1px solid var(--border); padding-top:16px; margin-top:18px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap }
+.slot { display:flex; width:100%; min-height:48px; align-items:center; justify-content:center; gap:6px; border:var(--bw) dashed var(--border-strong); background:var(--bg); color:var(--muted); border-radius:var(--r-ctrl); cursor:pointer; font-size:var(--fs-small); }
+.slot:hover { color:var(--fg); background:var(--surface-2) }
+.library-layout .slot:disabled { background:var(--bg); color:var(--muted) }
+.slot.visual-slot { aspect-ratio:1.9; }
+.slot .icon { width:16px; height:16px }
+.empty .ghost-btn { margin-top:12px }
+.sheet-foot { flex:none; justify-content:flex-end; padding:14px var(--pad-panel) max(22px,env(safe-area-inset-bottom)); border-top:1px solid var(--border); }
+#sheetBody { overscroll-behavior:contain; overflow-wrap:anywhere; padding-top:14px }
+#sheetBody > :first-child { margin-top:0 }
+#sheetTitle:focus { outline:none }
+#sheetBody .type-tabs { margin-bottom:18px; }
+#sheetBody .tag-line { display:block; margin-top:16px }
+#sheetBody .tag-name { display:block; margin:0 0 8px; }
+#sheetBody .chip.pick { min-height:36px }
+#sheetBody .control { margin-top:7px; }
+#sheetBody .preview-head { display:none }
+#sheetBody .preview-head .mini-action { display:block }
+#sheet .drawer-card { max-height:100dvh }
+#sheetBody .tag-line + .tag-line { display:flex; align-items:center; gap:6px 12px; }
+#sheetBody .tag-line + .tag-line .tag-name { margin:0; }
+#sheetBody .tag-list { min-width:0; max-width:100% }
+#sheetBody .tag-list button, #sheetBody .tag-list button span { white-space:normal; overflow-wrap:anywhere; min-width:0 }
+#sheetBody .pane-actions { margin-top:12px }
+#sheetBody .row .grow { flex:1 1 0 }
+#sheetBody .row .control { margin-top:0 }
+#sheetFoot { max-height:48%; overflow-y:auto }
+#sheetFoot .field-help { width:100%; margin:0 }
+#sheetFoot:empty { display:none }
+#notice { position:fixed; z-index:100; bottom:max(28px,env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); width:max-content; max-width:90vw; color:var(--bg); background:var(--fg); border-radius:var(--r-ctrl); padding:10px 18px; font-size:var(--fs-small); text-align:center; pointer-events:none }
+.dim { padding:16px 0; border-bottom:1px solid var(--border); }
+.dim-tools { padding-bottom:8px }
+#sheetBody .dim-tools .field-help { flex:1; min-width:0; margin:0 }
+.dim-tools .cta, .dim .label-action { flex:none; white-space:nowrap }
+.dim .label-action { height:36px; margin-left:0 }
+.dim button { scroll-margin-block:14px }
+.dim .tag-list { margin-top:10px }
+.dim .card-title { font-size:var(--fs-lead) }
+.dim .chip { padding-inline:12px; }
+#sheetBody .field-help { margin-top:6px; }
+.sheet-text { border-radius:var(--r-ctrl); background:var(--surface-2); padding:18px; margin:14px 0; }
+.mobile-bar, .filter-trigger { display:none }
+.lib-word { min-width:0; max-width:none }
+@media(max-width:1080px) {
+  .masthead-inner { gap:10px 16px; grid-template-columns:auto 1fr 270px auto; }
+  .library-layout { grid-template-columns:minmax(0,1fr) 302px; }
+  .catalog-head { gap:8px }
+  .catalog-head .ghost-btn, .catalog-head .cta { padding:0 10px }
+  .tile-grid { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .type-tabs { gap:2px; justify-content:space-between; }
+  .type-tabs .tab { padding:0 6px }
+  .type-tabs .tab::after { left:6px; right:6px }
+  .type-tabs .count { display:none }
+}
+@media(min-width:941px) and (max-width:1030px) {
+  .masthead .api-pill .pill-model { display:none }
+  .modules .tab { padding-inline:8px }
+}
+@media(max-width:940px) {
+  .masthead .api-pill { max-width:40vw }
+  .masthead-inner { grid-template-columns:auto 1fr auto }
+  .masthead .seg { grid-row:2; grid-column:2/4; justify-self:end; width:300px }
+  .modules { grid-row:2; grid-column:1/3; justify-self:start; }
+  .masthead .topbar-actions { grid-column:3 }
+  .library-layout { grid-template-columns:minmax(0,1fr) 286px; }
+  .library-layout .panel { padding:18px }
+  .catalog-head h2 { flex-basis:100% }
+  .catalog-head .cta { margin-left:auto }
+  .catalog-head .ghost-btn, .catalog-head .cta { height:38px; padding-inline:12px; }
+  .filters { gap:10px 18px; }
+  .chip.pick { padding-inline:9px }
+  .tile .label-action { min-height:36px }
+  .tile .label-action .icon { display:none }
+  .tile-grid { gap:18px 12px }
+  .visual { aspect-ratio:1.05 }
+  .preview .words { font-size:var(--fs-small) }
+  .preview .card-title { font-size:var(--fs-lead) }
+}
+@media(max-width:779px) {
+  .library-layout { display:block }
+  .filter-trigger { display:inline-flex; margin:12px 0; min-height:36px }
+  .filter-row { display:flex; align-items:center; gap:8px; }
+  .filter-row .count { margin-left:0 }
+  .filters { display:none }
+  .preview { display:none }
+  .mobile-bar { display:flex; gap:12px; align-items:center; position:sticky; bottom:0; z-index:5; padding:10px var(--pad-page) max(12px,env(safe-area-inset-bottom)); margin:16px calc(-1 * var(--pad-page)) 0; background:var(--surface); border-top:var(--bw) solid var(--border); box-shadow:0 -4px 12px var(--bg) }
+  .mobile-bar .act { height:42px }
+  #notice { bottom:84px }
+  html { scroll-padding-bottom:88px }
+  .catalog-head h2 { flex-basis:auto }
+  .catalog-head .cta { margin-left:0 }
+  .visual { aspect-ratio:1.35 }
+}
+@media(max-width:610px) {
+  .masthead-inner { grid-template-columns:minmax(0,1fr) auto; gap:8px 10px }
+  .masthead .topbar-actions { grid-column:2; gap:6px }
+  .masthead .seg { grid-row:2; grid-column:1/-1; width:100% }
+  .masthead .seg-icon { display:block }
+  .modules { grid-row:3; grid-column:1/-1; justify-self:stretch; justify-content:space-around; padding:0 }
+  .modules .tab { flex:1 }
+  .brand-logo { width:84px; height:56px }
+  .brand .brand-sub { position:static; padding-left:10px; margin:0; border-left:1px solid var(--border); clip-path:none; height:auto; width:auto; font-size:var(--fs-lead) }
+  .masthead { padding:8px var(--pad-page) 0 }
+  .style-note { grid-row:4; padding-bottom:8px; text-align:left }
+  .workbench { padding-block:14px 16px }
+  .library-layout .catalog { padding:16px 14px }
+  .catalog-head { display:grid; grid-template-columns:1fr 1fr; gap:12px 8px; }
+  .catalog-head .ghost-btn, .catalog-head .cta { justify-content:center; height:40px; padding:0 8px; gap:5px }
+  .catalog-head [data-do="manage"] { justify-self:end; height:38px; padding:0 12px; color:var(--accent-deep) }
+  .type-tabs { margin-top:14px; gap:0; padding:0 }
+  .type-tabs .tab { font-size:var(--fs-small); padding:0 4px }
+  .type-tabs .tab:last-child { padding-right:0 }
+  .visual { aspect-ratio:1; }
+  .tile-kind { top:7px; left:7px; padding:2px 7px }
+  .tile-bottom { margin-top:8px; align-items:flex-start; flex-wrap:wrap; }
+  .tile-bottom .grow { flex:0 0 100% }
+  .tile-title { font-size:var(--fs-small) }
+  .tile .label-action { width:100%; justify-content:center; gap:4px; height:36px; }
+  .tile .label-action .icon { display:block }
+  .text-sample { padding:32px 10px 6px; }
+  .headline .excerpt { font-size:var(--fs-lead) }
+  .excerpt { line-height:1.5 }
+  .control, .image-elements input, .lib-toolbar .control { font-size:var(--fs-lead) }
+  .panel-output .copy-card { padding:14px }
+  .panel-output .act { flex:1 1 42%; justify-content:center; min-height:40px; }
+  .lib-table th, .lib-table td { padding:4px 2px; font-size:var(--fs-caption); white-space:normal; }
+  .lib-table .tier, .lib-table .lib-del { padding-inline:4px; white-space:nowrap }
+  .pane .lib-toolbar .control { width:100% }
+  .sheet-foot { gap:8px }
+  .sheet-foot .cta { padding:0 14px }
+  .sheet-foot .ghost-btn { height:42px }
+  .masthead .api-pill { max-width:36vw }
+  .tile .mini-action { height:20px }
+  #sheetBody .tag-list { gap:6px }
+  #sheetBody .chip.pick { padding-inline:8px }
+  #sheetBody .field, #sheetBody .meme, #sheetBody .tag-line { margin-top:14px }
+  #sheetBody .type-tabs { margin-bottom:14px }
+  #sheetBody .meme { padding:12px }
+  #sheetBody .tag-line + .tag-line { margin-top:12px }
+}
+@media(max-width:370px) {
+  .type-tabs .tab { padding-inline:2px; font-size:var(--fs-caption) }
+  .excerpt { -webkit-line-clamp:3 }
+  .api-pill { padding:0 8px }
+  .brand .brand-sub { padding-left:6px }
+  .brand { gap:6px }
+  .catalog-head .count { display:block; margin-left:0 }
+}
 </style>
 </head>
-<body>
+<body data-page="studio">
 <!-- 密码门：登录前显示（原型里默认隐藏，便于直接看主界面） -->
 <div id="authMask" class="auth-mask" hidden>
   <div class="auth-box">
@@ -635,8 +889,12 @@ textarea.control { resize: vertical; min-height: 72px; }
       <h1 class="brand">
         <img class="brand-logo logo-pink" src="ssorcon-logo.png" alt="Ssorcon" width="835" height="550">
         <img class="brand-logo logo-blue" src="ssorcon-logo-blue.png" alt="Ssorcon" width="622" height="420">
-        <span class="brand-sub">美瞳种草文案生成器</span>
+        <span class="brand-sub">工作台</span>
       </h1>
+      <nav class="tabs modules" aria-label="工作台模块">
+        <button class="tab" data-go="studio" aria-selected="true" aria-controls="studio">文案工坊</button>
+        <button class="tab" data-go="library" aria-selected="false" aria-controls="library">创作积累库</button>
+      </nav>
       <!-- 风格切换：选谁，整页就换成谁的气质 -->
       <div class="topbar-actions">
         <button type="button" class="api-pill" id="apiStatus" data-state="ok" aria-haspopup="dialog" title="模型接口设置">
@@ -684,7 +942,28 @@ textarea.control { resize: vertical; min-height: 72px; }
   </header>
 
   <main class="workbench" id="main">
-    <div class="columns">
+    <div id="library" class="library-layout" hidden>
+      <section class="panel catalog" aria-labelledby="catalogTitle">
+        <header class="catalog-head">
+          <h2 class="panel-title" id="catalogTitle">创作积累库<span class="count" id="total"></span></h2>
+          <button class="ghost-btn" data-do="manage">标签管理</button>
+          <button class="ghost-btn" data-do="match" id="findBtn" disabled title="文字试用版暂不支持以图找参考">以图找参考</button>
+          <button class="cta" data-do="add" id="storeBtn" disabled>存入素材</button>
+        </header>
+        <div class="catalog-tools">
+          <div id="libraryState" class="field-help" role="status"></div>
+          <button type="button" class="label-action" id="addDimension" data-do="addDimension" aria-haspopup="dialog" disabled>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            添加维度
+          </button>
+        </div>
+        <div id="browseTools"></div>
+        <div id="listing"></div>
+      </section>
+      <aside class="panel preview" id="previewDock" aria-label="组合预览"><div id="composition"></div></aside>
+      <div class="mobile-bar" id="bar"></div>
+    </div>
+    <div class="columns" id="studio">
       <!-- 左栏：素材进 -->
       <section class="panel panel-input" aria-labelledby="inputTitle" data-od-id="input">
         <h2 class="panel-title" id="inputTitle">创作素材</h2>
@@ -784,9 +1063,21 @@ textarea.control { resize: vertical; min-height: 72px; }
     </div>
   </main>
 
-  <footer class="page-foot">Ssorcon 文案工坊 · 版本 2026.12.06 · API Key、固定卖点与词库只保存在这台设备的浏览器里</footer>
+  <footer class="page-foot">Ssorcon 工作台 · 版本 2026.12.12 · API Key、固定卖点与词库只保存在这台设备的浏览器里</footer>
 </div>
 
+<div class="drawer" id="sheet" hidden>
+  <div class="drawer-backdrop" data-do="close"></div>
+  <section class="drawer-card" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <header class="drawer-head">
+      <h2 id="sheetTitle" tabindex="-1"></h2>
+      <button class="icon-btn" data-do="close" aria-label="关闭" id="sheetClose"></button>
+    </header>
+    <div class="drawer-body" id="sheetBody"></div>
+    <div class="sheet-foot" id="sheetFoot"></div>
+  </section>
+</div>
+<div role="status" id="notice" hidden></div>
 <!-- 设置抽屉：模型接口 / 词库状态 / 关于 -->
 <div class="drawer" id="settingsModal" hidden>
   <div class="drawer-backdrop" data-close></div>
@@ -804,6 +1095,10 @@ textarea.control { resize: vertical; min-height: 72px; }
     </div>
     <div class="drawer-body">
       <div class="pane" id="pane-api" role="tabpanel" aria-labelledby="tab-api">
+        <div class="callout" id="initialSetupHint" hidden>
+          <span>无需配置模型，也能在创作积累库里管理标签、手动录入文字。</span>
+          <button type="button" class="link-btn" id="setupLater">稍后配置</button>
+        </div>
         <div class="field">
           <label class="field-label" for="baseUrl">Base URL</label>
           <p class="field-help" id="baseUrlHelp">默认 DeepSeek；填到 /v1，末尾不要加 /chat/completions。</p>
@@ -897,16 +1192,50 @@ textarea.control { resize: vertical; min-height: 72px; }
         <p class="pane-note"><strong>热梗联网：</strong>打开「融入热梗」后，生成前会通过 DeepSeek 联网搜一轮最近的热梗（多一次模型请求，结果缓存 24 小时）；每条文案都会带上一个梗（标题或正文里出现梗的原词），各条尽量不重复。梗只借语气，不带任何产品信息。</p>
         <p class="pane-note"><strong>实用场景：</strong>打开后，每条文案围绕一个真实的戴用场景来写（早八通勤、上课、约会、拍照、妆容搭配等）：谁、在什么时候、做什么事，它在这个场景里解决了什么。佩戴感受仍只写资料里给了的。</p>
         <dl class="pane-kv">
-          <dt>数据存放</dt><dd>API Key、固定卖点与词库只存在你的浏览器里；Key 只在请求时发给你填的模型接口。上传的图片不保存。</dd>
-          <dt>版本</dt><dd>2026.12.06</dd>
+          <dt>数据存放</dt><dd>API Key、固定卖点与词库只存在你的浏览器里；Key 只在请求时发给你填的模型接口。工坊图片和积累库试用内容只在本页暂存，刷新即清空。</dd>
+          <dt>版本</dt><dd>2026.12.12</dd>
         </dl>
       </div>
     </div>
   </section>
 </div>
-<!-- 切换风格时跟着扩散的那圈光环，平时不可见；位置和大小由下面的演示脚本设置 -->
-<div class="theme-wave" aria-hidden="true"></div>
+<svg id="flight" class="flight" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" hidden>
+  <defs>
+    <g id="oneWing" class="flight-wing">
+      <path class="edge" d="M0 1C-10-5-23-4-22 6C-22 10-18 10-18 13C-17 17-13 17-11 19C-6 21-2 15 0 5Z"/>
+      <path class="glass" d="M-2 3C-11-2-20 1-18 6Q-11 5-2 3M-3 5Q-9 6-16 9Q-14 14-11 13ZM-4 7L-10 15Q-6 19-4 13Z"/>
+      <path class="tint" d="M-1 1Q-13-2-16 5Q-9 4-2 10Z"/>
+      <path class="edge" d="M-.5 4C-9 6-24 3-29-13C-33-28-14-21-2-6Z"/>
+      <path class="glass" d="M-3 1C-10 2-22-2-23-12C-23-20-12-14-4-5Z"/>
+      <path class="tint" d="M-2 1Q-15 2-19-10Q-12-11-3-6Z"/>
+      <path class="vein" d="M-2 1Q-11-4-22-14M-8-3L-12-14M-11-5L-22-5M-5-1L-13 2"/>
+      <path class="spot" d="M-25-11Q-29-18-24-18Q-21-17-25-11M-22-16Q-22-20-17-16Z"/>
+      <circle class="spot" cx="-23" cy="-6.6" r="1.25"/>
+      <circle class="spot" cx="-20" cy="-3" r="1"/>
+      <circle class="spot" cx="-19.2" cy="7.2" r="1"/>
+    </g>
+    <path id="spark" d="M0-7Q.8-.8 6 0Q.8.8 0 7Q-.8.8-6 0Q-.8-.8 0-7Z"/>
+  </defs>
+  <path id="flightPath" class="flight-trail"/>
+  <g class="flight-stars">
+    <use href="#spark"/><use href="#spark"/><use href="#spark"/><use href="#spark"/><use href="#spark"/>
+  </g>
+  <g id="butterfly" class="flight-wing">
+    <use id="leftWing" href="#oneWing"/>
+    <g transform="scale(-1 1)"><use id="rightWing" href="#oneWing"/></g>
+    <path class="body-line" d="M0-5Q-2-12-6-12M0-5Q2-12 6-12"/>
+    <ellipse cy="2" rx="1.7" ry="9"/>
+    <circle cy="-6" r="2.05"/>
+  </g>
+</svg>
 
+<script src="../prompt.js"></script>
+<script src="../workspace/catalog.js"></script>
+<script src="../workspace/sync.js"></script>
+<script src="../workspace/tagging.js"></script>
+<script src="../workspace/views.js"></script>
+<script src="../workspace/editor.js"></script>
+<script src="../workspace/ui.js"></script>
 <script>
 /* 原型演示脚本：只负责换主题、开抽屉和演示几个状态；真实的生成、联网与词库逻辑在项目的 app.js / prompt.js / evolve.js 里。
    地址后加 #empty 看空状态，#missing 看未配置接口，#auth 看密码门。示例文案取自真实高赞语料。 */
@@ -1022,84 +1351,157 @@ textarea.control { resize: vertical; min-height: 72px; }
     // 浏览器标签页上的图标跟着换
     var icon = document.querySelector('link[rel="icon"]');
     if (icon) icon.href = key === 'daily' ? 'ssorcon-icon-blue-64.png' : 'ssorcon-icon-64.png';
-    renderCards();
   }
-  /* 切换风格：新主题从被点的切换项晕开，外沿带一圈光环；过渡期间用户一点，动画就立即走到头。浏览器不支持、或系统要求减弱动效时直接切换。 */
-  var waveAnims = [];
-  // 最新开始的那一段过渡。它的收尾负责把光环归零；比它早的那几段收尾时不能动光环，否则会赶在下一段截图之前把小圆抹掉
-  var waveOwner = null;
-  function cancelAll(list) {
-    list.forEach(function (a) { try { a.cancel(); } catch (e) {} });
+  /* 飞行期间不创建页面快照。原生事件直接到达按钮、标签和输入框，
+     捕获阶段只负责先停动画，不拦截也不再合成第二次点击。 */
+  var currentFlight = null;
+  var flight = $('flight');
+  var path = $('flightPath');
+
+  function settleTheme(key) {
+    // 直接切换或中途打断时也收掉面板本身尚未结束的颜色、圆角过渡。
+    root.setAttribute('data-switching', 'direct');
+    if (key) applyStyle(key);
+    if (root.getBoundingClientRect) root.getBoundingClientRect();
+    if (root.removeAttribute) root.removeAttribute('data-switching');
   }
-  // 上一段过渡里脚本挂的动画要收干净再开始下一段，否则两段挨得近时新版 Chrome 会直接崩溃（实测 159 内核）
-  function stopWave() {
-    cancelAll(waveAnims);
-    waveAnims = [];
+
+  function stopWave(run, finished) {
+    if (!run || currentFlight !== run) return;
+    currentFlight = null;
+    clearTimeout(run.timer);
+    run.animations.forEach(function (a) { try { a.onfinish = null; a.cancel(); } catch (e) {} });
+    run.events.forEach(function (name) { window.removeEventListener(name, run.stop, true); });
+    if (run.motion && run.motion.removeEventListener) run.motion.removeEventListener('change', run.stop);
+    flight.setAttribute('hidden', '');
+    run.previous.removeAttribute('aria-hidden');
+    // 正常落定时保留此刻其他控件（例如悬停按钮）的过渡。
+    if (finished) root.removeAttribute('data-switching');
+    else settleTheme();
   }
-  function switchStyle(key, origin) {
-    if (typeof document.startViewTransition !== 'function' ||
-        (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return applyStyle(key);
-    stopWave();
-    // 这一段的动画记在 anims 里，就是 stopWave() 清空后的那个数组。之后再来一段会换一个新数组，
-    // 所以这一段的收尾只收得到自己挂的动画，碰不到下一段的
-    var anims = waveAnims;
-    var rect = origin ? origin.getBoundingClientRect() : null;
-    var x = Math.round(rect ? rect.left + rect.width / 2 : window.innerWidth / 2);
-    var y = Math.round(rect ? rect.top + rect.height / 2 : window.innerHeight / 2);
-    // 参数读样式令牌。边缘有一圈柔边，所以范围要多留出这一圈的宽度，收尾时四个角才已经是实色
-    var root = getComputedStyle(document.documentElement);
-    var feather = parseFloat(root.getPropertyValue('--theme-wave-feather')) || 48;
-    var duration = parseFloat(root.getPropertyValue('--theme-wave-duration')) || 1300;
-    var easing = root.getPropertyValue('--theme-wave-ease').trim() || 'cubic-bezier(0.42, 0, 0.58, 1)';
-    var reach = Math.ceil(Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y)) + feather);
-    // 光环是一个看不见的圆环。过渡前把它摆成柔边那么大的小圆，新状态里摆到最终大小，浏览器会在这两个尺寸之间补间
-    var wave = document.querySelector('.theme-wave');
-    var place = function (size) {
-      wave.style.left = (x - size) + 'px'; wave.style.top = (y - size) + 'px';
-      wave.style.width = wave.style.height = (2 * size) + 'px';
-    };
-    if (wave) place(feather);
-    var transition = document.startViewTransition(function () {
-      applyStyle(key);
-      if (wave) place(reach);
+
+  // 桌面从导航下沿掠过，双排页头走两排之间的留白。手机左侧选项离字标很近，先向右折返。
+  function route(x, y, endX, endY, bottom, vivid) {
+    var span = x - endX;
+    var start = 'M' + x + ' ' + y;
+    if (y - endY > 32) {
+      var gap = y - 33;
+      if (span < 90) {
+        return start + ' C' + x + ' ' + (y - 28) + ' ' + (endX + 58) + ' ' + (gap + 16) + ' ' + (endX + 55) + ' ' + gap +
+          ' S' + (endX + 20) + ' ' + (gap + 10) + ' ' + endX + ' ' + endY;
+      }
+      return start + ' C' + (x - 32) + ' ' + (y - 52) + ' ' + (x - span * .32) + ' ' + gap + ' ' + (x - span * .5) + ' ' + gap +
+        ' S' + (endX + 20) + ' ' + (gap + 5) + ' ' + endX + ' ' + endY;
+    }
+    var low = bottom + 15;
+    var mid = x - span * (vivid ? .38 : .5);
+    return start + ' C' + (x - 65) + ' ' + (low + 38) + ' ' + (x - span * .22) + ' ' + (vivid ? y - 61 : y - 18) +
+      ' ' + mid + ' ' + (low - 10) + ' C' + (mid - 62) + ' ' + (low + (vivid ? 48 : 26)) +
+      ' ' + (endX + 75) + ' ' + (low + 25) + ' ' + endX + ' ' + endY;
+  }
+
+  function fly(run, origin, logo, vivid) {
+    var source = origin.querySelector('.seg-icon');
+    var from = (source && source.clientWidth ? source : origin).getBoundingClientRect();
+    var to = logo.getBoundingClientRect();
+    var x = from.left + from.width / 2;
+    var y = from.top + from.height / 2;
+    var endX = to.left + to.width * .46;
+    var endY = to.top + to.height * .4;
+    var narrow = y - endY > 32;
+    var style = getComputedStyle(root);
+    var duration = parseFloat(style.getPropertyValue('--theme-wave-duration'));
+    var ease = style.getPropertyValue('--theme-wave-ease').trim();
+    var size = narrow ? .68 : 1.06;
+    var bottom = $('styleSeg').getBoundingClientRect().bottom;
+    flight.setAttribute('height', Math.ceil(bottom + 80));
+    path.setAttribute('d', route(x, y, endX, endY, bottom, vivid));
+    flight.removeAttribute('hidden');
+    var length = path.getTotalLength();
+    if (!(length > 0 && duration > 0)) throw 'geometry';
+    var tail = Math.min(length * .38, 185);
+    path.setAttribute('stroke-dasharray', tail + ' ' + (length + tail));
+    function play(el, frames, options) {
+      var a = el.animate(frames, options || { duration: duration, fill: 'both' });
+      run.animations.push(a);
+      return a;
+    }
+
+    // 按时间取样，用同一段弧长驱动飞行与尾迹。采样只在起飞时做一次。
+    var positions = [], trail = [];
+    for (var i = 0; i <= 48; i++) {
+      var t = i / 48;
+      var u = Math.min(1, t / .86);
+      var distance = length * u * u * (3 - 2 * u);
+      var at = path.getPointAtLength(distance);
+      var ahead = path.getPointAtLength(Math.min(length, distance + 2));
+      var angle = Math.atan2(ahead.x - at.x, at.y - ahead.y) * 180 / Math.PI;
+      var tilt = Math.max(-65, Math.min(65, angle * .63)) * Math.sin(u * Math.PI);
+      var scale = size * Math.max(0, Math.min(1, t / .15, (.87 - t) / .16));
+      positions.push({ transform: 'translate(' + at.x + 'px,' + at.y + 'px) rotate(' + tilt + 'deg) scale(' + scale + ')' });
+      var trailing = tail - distance - tail * Math.max(0, (t - .7) / .3);
+      trail.push({ strokeDashoffset: trailing + 'px', opacity: Math.max(0, Math.min(.7, t * 5, (.88 - t) * 5)) });
+    }
+    play(path, trail);
+    var beats = vivid ? 4 : 3;
+    ['leftWing', 'rightWing'].forEach(function (id, i) {
+      var folded = 'scaleX(' + (i ? .48 : .57) + ') skewY(14deg)';
+      play($(id), [
+        { transform: folded }, { transform: 'scaleX(1) skewY(0deg)', offset: .42 }, { transform: folded }
+      ], { duration: duration * .86 / beats, iterations: beats, easing: ease });
     });
-    waveOwner = transition;
-    // 过渡期间浏览器会把点击拦在根节点上，页面点不动。收到这种点击就把动画直接走到头，再把它转给下面真正的元素，不用点第二下
-    var forward = function (event) {
-      if (event.target !== document.documentElement) return;
-      document.removeEventListener('click', forward, true);
-      if (transition.skipTransition) transition.skipTransition();
-      transition.finished.then(function () {
-        var target = document.elementFromPoint(event.clientX, event.clientY);
-        if (!target) return;
-        target.click();
-        if (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) target.focus();
-      }).catch(function () {});
+    Array.prototype.forEach.call(flight.querySelectorAll('.flight-stars use'), function (star, i) {
+      var fraction = .15 + i * .15;
+      var dot = path.getPointAtLength(length * fraction);
+      var offset = (i % 2 ? -10 : 8) * size;
+      var move = 'translate(' + dot.x + 'px,' + (dot.y + offset) + 'px) ';
+      play(star, [
+        { transform: move + 'scale(0)', opacity: 0 },
+        { transform: move + 'scale(' + (i % 2 ? 1.16 : .82) * size + ')', opacity: 1, offset: .35 },
+        { transform: move + 'scale(0)', opacity: 0 }
+      ], { delay: duration * (.175 + i * .091), duration: duration * .34, fill: 'both', easing: ease });
+    });
+    play(run.previous, [
+      { opacity: 1 }, { opacity: 1, offset: .69 }, { opacity: 0, offset: .81 }, { opacity: 0 }
+    ]);
+    play(logo, [
+      { opacity: 0, transform: 'scale(.96)' },
+      { opacity: 0, transform: 'scale(.96)', offset: .69 },
+      { opacity: 1, transform: 'scale(1.04)', offset: .82 },
+      { opacity: 1, transform: 'scale(1)' }
+    ]);
+    play($('butterfly'), positions).onfinish = function () { stopWave(run, true); };
+    // 后台标签页可能暂停时间轴。
+    run.timer = setTimeout(run.stop, duration + 150);
+  }
+
+  function switchStyle(key, origin) {
+    stopWave(currentFlight);
+    if (state.style === key) return;
+    var motion;
+    try { motion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)'); }
+    catch (e) { return settleTheme(key); }
+    var dest = document.querySelector('.brand-logo.' + (key === 'vivid' ? 'logo-pink' : 'logo-blue'));
+    var previous = document.querySelector('.brand-logo.' + (key === 'vivid' ? 'logo-blue' : 'logo-pink'));
+    if ((motion && motion.matches) || !origin || !dest || !previous || !flight || !path ||
+        typeof flight.animate !== 'function' || typeof path.getTotalLength !== 'function' ||
+        typeof path.getPointAtLength !== 'function') return settleTheme(key);
+
+    var run = {
+      previous: previous,
+      animations: [], motion: motion,
+      events: ['pointerdown', 'click', 'resize', 'orientationchange', 'scroll', 'pagehide', 'visibilitychange'],
+      stop: function () { stopWave(run); }
     };
-    document.addEventListener('click', forward, true);
-    transition.ready.then(function () {
-      anims.push(document.documentElement.animate(
-        {
-          // 裁剪圆是兜底：遮罩不起作用时就是一个硬边的圆。它和遮罩一起从切换项长到整个窗口
-          clipPath: ['circle(' + feather + 'px at ' + x + 'px ' + y + 'px)', 'circle(' + reach + 'px at ' + x + 'px ' + y + 'px)'],
-          maskSize: [(2 * feather) + 'px ' + (2 * feather) + 'px', (2 * reach) + 'px ' + (2 * reach) + 'px'],
-          maskPosition: [(x - feather) + 'px ' + (y - feather) + 'px', (x - reach) + 'px ' + (y - reach) + 'px']
-        },
-        { duration: duration, easing: easing, pseudoElement: '::view-transition-new(root)' }
-      ));
-      // 光环走到后段淡出，收尾时不会在四个角上突然消失
-      anims.push(document.documentElement.animate(
-        { opacity: [1, 1, 0], offset: [0, 0.78, 1] },
-        { duration: duration, easing: 'linear', pseudoElement: '::view-transition-group(theme-wave)' }
-      ));
-    }).catch(function () {});
-    var done = function () {
-      document.removeEventListener('click', forward, true);
-      cancelAll(anims);
-      // 已经有新的一段接手时，光环归它摆，这里不动
-      if (waveOwner === transition && wave) place(0);
-    };
-    transition.finished.then(done).catch(done);
+    currentFlight = run;
+    run.previous.setAttribute('aria-hidden', 'true');
+    root.setAttribute('data-switching', 'flight');
+    applyStyle(key);
+    try {
+      run.events.forEach(function (name) { window.addEventListener(name, run.stop, true); });
+      if (motion && motion.addEventListener) motion.addEventListener('change', run.stop);
+      fly(run, origin, dest, key === 'vivid');
+    } catch (error) { stopWave(run); }
   }
   Array.prototype.forEach.call(document.querySelectorAll('input[name="style"]'), function (inp) {
     inp.addEventListener('change', function () { if (inp.checked) switchStyle(inp.value, inp.closest('.seg-item')); });
@@ -1221,6 +1623,7 @@ textarea.control { resize: vertical; min-height: 72px; }
   $('apiStatus').addEventListener('click', function () { openSettings('api', this); });
   $('setupGo').addEventListener('click', function () { openSettings('api', this); });
   $('settingsClose').addEventListener('click', closeSettings);
+  $('setupLater').addEventListener('click', closeSettings);
   drawer.querySelector('.drawer-backdrop').addEventListener('click', closeSettings);
   tabs.forEach(function (t, i) {
     t.addEventListener('click', function () { selectTab(t.getAttribute('data-tab')); t.focus(); });
@@ -1244,7 +1647,13 @@ textarea.control { resize: vertical; min-height: 72px; }
   $('pastCopies').value = '还是定轴设计！！！\n上眼自带一层贝母细闪的紫贝壳虹彩\n19r最后一批！！手慢无🥲';
   $('keywords').value = '定轴 半年抛 14.2mm 19r 最后一批清仓 原相机实拍 融瞳';
   var hash = location.hash.replace('#', '');
+  window.Workspace.mount({
+    icons: ICONS,
+    copy: function (text) { return new Promise(function (resolve) { copyText(text, resolve); }); },
+    tag: function () { return Promise.reject('config'); }
+  });
   applyStyle('vivid');
+  renderCards();
   renderMemes();
   if (hash === 'empty') renderEmpty();
   if (hash === 'missing') {

@@ -76,7 +76,7 @@
     { tab: $('tab-about'), pane: $('pane-about') }
   ];
   var activeTab = 0;
-  var settingsTrigger;
+  var settingsTrigger, resumeWorkspace;
   var previousOverflow;
 
   function readCount() {
@@ -115,81 +115,157 @@
     }
   }
 
-  var waveAnims = [];
-  // 最新开始的那一段过渡。它的收尾负责把光环归零；比它早的那几段收尾时不能动光环，否则会赶在下一段截图之前把小圆抹掉
-  var waveOwner = null;
-  function cancelAll(list) {
-    list.forEach(function (a) { try { a.cancel(); } catch (e) {} });
+  var root = document.documentElement;
+  /* 飞行期间不创建页面快照。原生事件直接到达按钮、标签和输入框，
+     捕获阶段只负责先停动画，不拦截也不再合成第二次点击。 */
+  var currentFlight = null;
+  var flight = $('flight');
+  var path = $('flightPath');
+
+  function settleTheme(key) {
+    // 直接切换或中途打断时也收掉面板本身尚未结束的颜色、圆角过渡。
+    root.setAttribute('data-switching', 'direct');
+    if (key) applyStyle(key);
+    if (root.getBoundingClientRect) root.getBoundingClientRect();
+    if (root.removeAttribute) root.removeAttribute('data-switching');
   }
-  // 上一段过渡里脚本挂的动画要收干净再开始下一段，否则两段挨得近时新版 Chrome 会直接崩溃（实测 159 内核）
-  function stopWave() {
-    cancelAll(waveAnims);
-    waveAnims = [];
+
+  function stopWave(run, finished) {
+    if (!run || currentFlight !== run) return;
+    currentFlight = null;
+    clearTimeout(run.timer);
+    run.animations.forEach(function (a) { try { a.onfinish = null; a.cancel(); } catch (e) {} });
+    run.events.forEach(function (name) { window.removeEventListener(name, run.stop, true); });
+    if (run.motion && run.motion.removeEventListener) run.motion.removeEventListener('change', run.stop);
+    flight.setAttribute('hidden', '');
+    run.previous.removeAttribute('aria-hidden');
+    // 正常落定时保留此刻其他控件（例如悬停按钮）的过渡。
+    if (finished) root.removeAttribute('data-switching');
+    else settleTheme();
   }
-  function switchStyle(style, origin) {
-    if (typeof document.startViewTransition !== 'function' ||
-        (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return applyStyle(style);
-    stopWave();
-    // 这一段的动画记在 anims 里，就是 stopWave() 清空后的那个数组。之后再来一段会换一个新数组，
-    // 所以这一段的收尾只收得到自己挂的动画，碰不到下一段的
-    var anims = waveAnims;
-    var rect = origin ? origin.getBoundingClientRect() : null;
-    var x = Math.round(rect ? rect.left + rect.width / 2 : window.innerWidth / 2);
-    var y = Math.round(rect ? rect.top + rect.height / 2 : window.innerHeight / 2);
-    // 参数读样式令牌（和原型里是同一组）。边缘有一圈柔边，所以范围要多留出这一圈的宽度，收尾时四个角才已经是实色
-    var root = getComputedStyle(document.documentElement);
-    var feather = parseFloat(root.getPropertyValue('--theme-wave-feather')) || 48;
-    var duration = parseFloat(root.getPropertyValue('--theme-wave-duration')) || 1300;
-    var easing = root.getPropertyValue('--theme-wave-ease').trim() || 'cubic-bezier(0.42, 0, 0.58, 1)';
-    var reach = Math.ceil(Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y)) + feather);
-    // 光环是一个看不见的圆环。过渡前把它摆成柔边那么大的小圆，新状态里摆到最终大小，浏览器会在这两个尺寸之间补间
-    var wave = document.querySelector('.theme-wave');
-    var place = function (size) {
-      wave.style.left = (x - size) + 'px'; wave.style.top = (y - size) + 'px';
-      wave.style.width = wave.style.height = (2 * size) + 'px';
-    };
-    if (wave) place(feather);
-    var transition = document.startViewTransition(function () {
-      applyStyle(style);
-      if (wave) place(reach);
+
+  // 桌面从导航下沿掠过，双排页头走两排之间的留白。手机左侧选项离字标很近，先向右折返。
+  function route(x, y, endX, endY, bottom, vivid) {
+    var span = x - endX;
+    var start = 'M' + x + ' ' + y;
+    if (y - endY > 32) {
+      var gap = y - 33;
+      if (span < 90) {
+        return start + ' C' + x + ' ' + (y - 28) + ' ' + (endX + 58) + ' ' + (gap + 16) + ' ' + (endX + 55) + ' ' + gap +
+          ' S' + (endX + 20) + ' ' + (gap + 10) + ' ' + endX + ' ' + endY;
+      }
+      return start + ' C' + (x - 32) + ' ' + (y - 52) + ' ' + (x - span * .32) + ' ' + gap + ' ' + (x - span * .5) + ' ' + gap +
+        ' S' + (endX + 20) + ' ' + (gap + 5) + ' ' + endX + ' ' + endY;
+    }
+    var low = bottom + 15;
+    var mid = x - span * (vivid ? .38 : .5);
+    return start + ' C' + (x - 65) + ' ' + (low + 38) + ' ' + (x - span * .22) + ' ' + (vivid ? y - 61 : y - 18) +
+      ' ' + mid + ' ' + (low - 10) + ' C' + (mid - 62) + ' ' + (low + (vivid ? 48 : 26)) +
+      ' ' + (endX + 75) + ' ' + (low + 25) + ' ' + endX + ' ' + endY;
+  }
+
+  function fly(run, origin, logo, vivid) {
+    var source = origin.querySelector('.seg-icon');
+    var from = (source && source.clientWidth ? source : origin).getBoundingClientRect();
+    var to = logo.getBoundingClientRect();
+    var x = from.left + from.width / 2;
+    var y = from.top + from.height / 2;
+    var endX = to.left + to.width * .46;
+    var endY = to.top + to.height * .4;
+    var narrow = y - endY > 32;
+    var style = getComputedStyle(root);
+    var duration = parseFloat(style.getPropertyValue('--theme-wave-duration'));
+    var ease = style.getPropertyValue('--theme-wave-ease').trim();
+    var size = narrow ? .68 : 1.06;
+    var bottom = $('styleSeg').getBoundingClientRect().bottom;
+    flight.setAttribute('height', Math.ceil(bottom + 80));
+    path.setAttribute('d', route(x, y, endX, endY, bottom, vivid));
+    flight.removeAttribute('hidden');
+    var length = path.getTotalLength();
+    if (!(length > 0 && duration > 0)) throw 'geometry';
+    var tail = Math.min(length * .38, 185);
+    path.setAttribute('stroke-dasharray', tail + ' ' + (length + tail));
+    function play(el, frames, options) {
+      var a = el.animate(frames, options || { duration: duration, fill: 'both' });
+      run.animations.push(a);
+      return a;
+    }
+
+    // 按时间取样，用同一段弧长驱动飞行与尾迹。采样只在起飞时做一次。
+    var positions = [], trail = [];
+    for (var i = 0; i <= 48; i++) {
+      var t = i / 48;
+      var u = Math.min(1, t / .86);
+      var distance = length * u * u * (3 - 2 * u);
+      var at = path.getPointAtLength(distance);
+      var ahead = path.getPointAtLength(Math.min(length, distance + 2));
+      var angle = Math.atan2(ahead.x - at.x, at.y - ahead.y) * 180 / Math.PI;
+      var tilt = Math.max(-65, Math.min(65, angle * .63)) * Math.sin(u * Math.PI);
+      var scale = size * Math.max(0, Math.min(1, t / .15, (.87 - t) / .16));
+      positions.push({ transform: 'translate(' + at.x + 'px,' + at.y + 'px) rotate(' + tilt + 'deg) scale(' + scale + ')' });
+      var trailing = tail - distance - tail * Math.max(0, (t - .7) / .3);
+      trail.push({ strokeDashoffset: trailing + 'px', opacity: Math.max(0, Math.min(.7, t * 5, (.88 - t) * 5)) });
+    }
+    play(path, trail);
+    var beats = vivid ? 4 : 3;
+    ['leftWing', 'rightWing'].forEach(function (id, i) {
+      var folded = 'scaleX(' + (i ? .48 : .57) + ') skewY(14deg)';
+      play($(id), [
+        { transform: folded }, { transform: 'scaleX(1) skewY(0deg)', offset: .42 }, { transform: folded }
+      ], { duration: duration * .86 / beats, iterations: beats, easing: ease });
     });
-    waveOwner = transition;
-    // 过渡期间浏览器会把点击拦在根节点上，页面点不动。收到这种点击就把动画直接走到头，再把它转给下面真正的元素，不用点第二下
-    var forward = function (event) {
-      if (event.target !== document.documentElement) return;
-      document.removeEventListener('click', forward, true);
-      if (transition.skipTransition) transition.skipTransition();
-      transition.finished.then(function () {
-        var target = document.elementFromPoint(event.clientX, event.clientY);
-        if (!target) return;
-        target.click();
-        if (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) target.focus();
-      }).catch(function () {});
+    Array.prototype.forEach.call(flight.querySelectorAll('.flight-stars use'), function (star, i) {
+      var fraction = .15 + i * .15;
+      var dot = path.getPointAtLength(length * fraction);
+      var offset = (i % 2 ? -10 : 8) * size;
+      var move = 'translate(' + dot.x + 'px,' + (dot.y + offset) + 'px) ';
+      play(star, [
+        { transform: move + 'scale(0)', opacity: 0 },
+        { transform: move + 'scale(' + (i % 2 ? 1.16 : .82) * size + ')', opacity: 1, offset: .35 },
+        { transform: move + 'scale(0)', opacity: 0 }
+      ], { delay: duration * (.175 + i * .091), duration: duration * .34, fill: 'both', easing: ease });
+    });
+    play(run.previous, [
+      { opacity: 1 }, { opacity: 1, offset: .69 }, { opacity: 0, offset: .81 }, { opacity: 0 }
+    ]);
+    play(logo, [
+      { opacity: 0, transform: 'scale(.96)' },
+      { opacity: 0, transform: 'scale(.96)', offset: .69 },
+      { opacity: 1, transform: 'scale(1.04)', offset: .82 },
+      { opacity: 1, transform: 'scale(1)' }
+    ]);
+    play($('butterfly'), positions).onfinish = function () { stopWave(run, true); };
+    // 后台标签页可能暂停时间轴。
+    run.timer = setTimeout(run.stop, duration + 150);
+  }
+
+  function switchStyle(key, origin) {
+    stopWave(currentFlight);
+    if (state.style === key) return;
+    var motion;
+    try { motion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)'); }
+    catch (e) { return settleTheme(key); }
+    var dest = document.querySelector('.brand-logo.' + (key === 'vivid' ? 'logo-pink' : 'logo-blue'));
+    var previous = document.querySelector('.brand-logo.' + (key === 'vivid' ? 'logo-blue' : 'logo-pink'));
+    if ((motion && motion.matches) || !origin || !dest || !previous || !flight || !path ||
+        typeof flight.animate !== 'function' || typeof path.getTotalLength !== 'function' ||
+        typeof path.getPointAtLength !== 'function') return settleTheme(key);
+
+    var run = {
+      previous: previous,
+      animations: [], motion: motion,
+      events: ['pointerdown', 'click', 'resize', 'orientationchange', 'scroll', 'pagehide', 'visibilitychange'],
+      stop: function () { stopWave(run); }
     };
-    document.addEventListener('click', forward, true);
-    transition.ready.then(function () {
-      anims.push(document.documentElement.animate(
-        {
-          // 裁剪圆是兜底：遮罩不起作用时就是一个硬边的圆。它和遮罩一起从切换项长到整个窗口
-          clipPath: ['circle(' + feather + 'px at ' + x + 'px ' + y + 'px)', 'circle(' + reach + 'px at ' + x + 'px ' + y + 'px)'],
-          maskSize: [(2 * feather) + 'px ' + (2 * feather) + 'px', (2 * reach) + 'px ' + (2 * reach) + 'px'],
-          maskPosition: [(x - feather) + 'px ' + (y - feather) + 'px', (x - reach) + 'px ' + (y - reach) + 'px']
-        },
-        { duration: duration, easing: easing, pseudoElement: '::view-transition-new(root)' }
-      ));
-      // 光环走到后段淡出，收尾时不会在四个角上突然消失
-      anims.push(document.documentElement.animate(
-        { opacity: [1, 1, 0], offset: [0, 0.78, 1] },
-        { duration: duration, easing: 'linear', pseudoElement: '::view-transition-group(theme-wave)' }
-      ));
-    }).catch(function () {});
-    var done = function () {
-      document.removeEventListener('click', forward, true);
-      cancelAll(anims);
-      // 已经有新的一段接手时，光环归它摆，这里不动
-      if (waveOwner === transition && wave) place(0);
-    };
-    transition.finished.then(done).catch(done);
+    currentFlight = run;
+    run.previous.setAttribute('aria-hidden', 'true');
+    root.setAttribute('data-switching', 'flight');
+    applyStyle(key);
+    try {
+      run.events.forEach(function (name) { window.addEventListener(name, run.stop, true); });
+      if (motion && motion.addEventListener) motion.addEventListener('change', run.stop);
+      fly(run, origin, dest, key === 'vivid');
+    } catch (error) { stopWave(run); }
   }
 
   function initStyleRadios() {
@@ -234,6 +310,7 @@
     label.querySelector('.pill-model').textContent = ready && model ? model + ' · ' : '';
     label.querySelector('.pill-state').textContent = ready ? '接口已就绪' : '接口未配置';
     $('setupCallout').hidden = ready;
+    if (ready && $('initialSetupHint')) $('initialSetupHint').hidden = true;
   }
 
   function bindSettingsInputs() {
@@ -279,7 +356,9 @@
     if (!settingsTabs[1].pane.hidden) renderLibPanel();
   }
 
-  function openSettings(trigger, index) {
+  function openSettings(trigger, index, initial) {
+    if ($('sheet') && !$('sheet').hidden && window.Workspace) return;
+    if ($('initialSetupHint')) $('initialSetupHint').hidden = !initial;
     settingsTrigger = trigger || document.activeElement;
     previousOverflow = document.body.style.overflow;
     drawer.hidden = false;
@@ -291,6 +370,12 @@
   function closeSettings() {
     drawer.hidden = true;
     document.body.style.overflow = previousOverflow;
+    if (resumeWorkspace) {
+      var resume = resumeWorkspace;
+      resumeWorkspace = null;
+      resume();
+      return;
+    }
     var target = settingsTrigger;
     if (!target || target === document.body || (target === $('setupGo') && $('setupCallout').hidden)) {
       target = $('settingsBtn');
@@ -322,6 +407,7 @@
     $('apiStatus').addEventListener('click', function () { openSettings(this, 0); });
     $('setupGo').addEventListener('click', function () { openSettings(this, 0); });
     $('settingsClose').addEventListener('click', closeSettings);
+    if ($('setupLater')) $('setupLater').addEventListener('click', closeSettings);
     drawer.querySelector('.drawer-backdrop').addEventListener('click', closeSettings);
     settingsTabs.forEach(function (entry, i) {
       entry.tab.addEventListener('click', function () {
@@ -345,14 +431,14 @@
     var app = $('appWrap');
     var trigger = $('settingsBtn');
     if (app.style.display !== 'none') {
-      openSettings(trigger, 0);
+      openSettings(trigger, 0, true);
       return;
     }
     // auth.js 放行时会清除 appWrap 的内联 display。
     var observer = new MutationObserver(function () {
       if (app.style.display === 'none') return;
       observer.disconnect();
-      openSettings(trigger, 0);
+      openSettings(trigger, 0, true);
     });
     observer.observe(app, { attributes: true, attributeFilter: ['style'] });
   }
@@ -460,18 +546,23 @@
 
   // 核心：接收显式 max_tokens，供生成流程与 evolve.js 扩库复用同一套 buildUrl/auth/超时
   async function callLLMCore(messages, temperature, maxTokens, options) {
+    var tagging = options && options.tagging;
     var apiKey = $('apiKey').value.trim();
     var model = ((options && options.model) || '').trim() || $('model').value.trim();
+    if (tagging && (!apiKey || !model)) throw 'config';
     if (!apiKey) throw new Error('请先在「设置」里填写 API Key');
     if (!model) throw new Error('请填写模型名');
 
-    var url = buildUrl($('baseUrl').value);
+    var url;
+    try { url = buildUrl($('baseUrl').value); }
+    catch (e) { if (tagging) throw 'config'; throw e; }
     var timeoutMs = (options && options.timeoutMs) || 90000;
     var requestBody = { model: model, messages: messages, temperature: temperature, max_tokens: maxTokens, stream: false };
     // DeepSeek V4 默认开启高强度思考；本应用的创作/格式整理/恢复/扩库均为短任务，显式关闭以降低延迟并避免推理耗尽输出额度。
     if (/^deepseek-(?:v4-)?(?:flash|pro)$/i.test(model)) requestBody.thinking = { type: 'disabled' };
-    if (shouldUseWebSearch(url, options && options.webSearch)) requestBody.tools = [{ type: 'deepseek_web_search' }];
+    if (!tagging && shouldUseWebSearch(url, options && options.webSearch)) requestBody.tools = [{ type: 'deepseek_web_search' }];
 
+    if (tagging && typeof AbortController !== 'function') throw 'service';
     var ctrl = new AbortController();
     var timer = setTimeout(function () { ctrl.abort(); }, timeoutMs);
     try {
@@ -484,8 +575,20 @@
           signal: ctrl.signal
         });
       } catch (e) {
+        if (tagging) throw ctrl.signal.aborted || (e && e.name === 'AbortError') ? 'timeout' : 'network';
         if (e && e.name === 'AbortError') throw e;
         throw new Error('网络/跨域错误：' + (e && e.message ? e.message : e) + '\n\n常见原因：\n• 该厂商不支持浏览器跨域(CORS)调用 → 换 DeepSeek/OpenAI 或自建代理\n• Base URL 填错\n• 网络/代理问题');
+      }
+      // 在工坊拼接响应详情之前分流，异常、失败正文和诊断都不离开这里。
+      if (tagging) {
+        if (!resp.ok) throw 'http';
+        var payload;
+        try { payload = await resp.json(); } catch (err) { throw 'parse'; }
+        var first = payload && payload.choices && payload.choices[0];
+        if ((payload && payload.error) || (first && (first.error || (first.message && first.message.error)))) throw 'service';
+        var answer = extractResponseText(payload);
+        if (!answer) throw 'empty';
+        return answer;
       }
       if (!resp.ok) {
         var detail = '';
@@ -502,6 +605,10 @@
       if (!text) throw makeEmptyResponseError(data);
       return text;
     } catch (e) {
+      if (tagging) {
+        if (ctrl.signal.aborted) throw 'timeout';
+        throw ['timeout','network','parse','empty','http'].indexOf(e) >= 0 ? e : 'service';
+      }
       if (ctrl.signal.aborted || (e && e.name === 'AbortError')) {
         throw new Error('请求超时（' + (timeoutMs / 1000) + 's），模型可能响应过慢或网络异常');
       }
@@ -1166,10 +1273,9 @@
       var ta = document.createElement('textarea');
       ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
       document.body.appendChild(ta); ta.focus(); ta.select();
-      var ok = document.execCommand('copy');
-      document.body.removeChild(ta);
-      return ok;
+      return !!(document.execCommand && document.execCommand('copy'));
     } catch (e) { return false; }
+    finally { if (ta && ta.parentNode) ta.parentNode.removeChild(ta); }
   }
   function flash(btn, ok, label) {
     var text = btn.querySelector('span');
@@ -1499,6 +1605,16 @@
     bindScene();
     bindImages();
     openInitialSetup();
+    if (window.Workspace && window.Workspace.mount) {
+      window.Workspace.mount({
+        icons: ICONS, copy: copyText,
+        configure: function (resume) {
+          resumeWorkspace = resume;
+          openSettings($('settingsBtn'), 0);
+        },
+        tag: function (messages) { return callLLMCore(messages, 0.2, 900, { tagging: true, timeoutMs: 30000 }); }
+      });
+    }
   }
   bindAndInit();
 })();

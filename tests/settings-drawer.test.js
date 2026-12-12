@@ -3,18 +3,28 @@ var fs = require('fs');
 var path = require('path');
 var vm = require('vm');
 
+// 两个遮罩同名。检查它们各自的隐藏容器和面板顺序，真实坐标命中交给浏览器验。
+var page = fs.readFileSync(path.resolve(__dirname, '..', 'index.html'), 'utf8');
+assert.match(page, /\[hidden\]\s*\{\s*display:\s*none\s*!important/);
+var drawers = Array.from(page.matchAll(/<div class="drawer" id="([^"]+)" hidden>\s*<div class="drawer-backdrop"[^>]*><\/div>\s*<section class="drawer-card"/g));
+assert.deepStrictEqual(drawers.map(function (match) { return match[1]; }), ['sheet', 'settingsModal']);
+assert.match(page, /id="settingsModal"[\s\S]*id="settingsClose"[\s\S]*id="initialSetupHint" hidden>[\s\S]*id="setupLater">稍后配置/);
+assert.match(page, /id="library" class="library-layout" hidden>[\s\S]*?id="addDimension" data-do="addDimension"[^>]*disabled>[\s\S]*?添加维度\s*<\/button>/);
+
 function setup(savedKey, locked, withTransitions) {
   var ids = {};
   var observer;
-  var transitions = [];
+  var listeners = {}, timers = [], logos = [element(), element()];
   var animations = [];
   var cancelled = [];
-  var finishers = [];
+
   var motion = { matches: false };
-  var styleTokens = {};
+  var styleTokens = { '--theme-wave-duration': '900ms', '--theme-wave-ease': 'cubic-bezier(0.42, 0, 0.58, 1)' };
   var icon = element();
-  var wave = element();
-  var hitTarget = null;
+  function add(type, fn) { assert.ok(!listeners[type], '上一段监听应先清除'); listeners[type] = fn; }
+  function remove(type, fn) { assert.strictEqual(listeners[type], fn); delete listeners[type]; }
+  motion.addEventListener = add;
+  motion.removeEventListener = remove;
   var inputs = [element(), element()];
   var items = [element(), element()];
   var doc = {
@@ -26,10 +36,10 @@ function setup(savedKey, locked, withTransitions) {
     getElementById: function (id) { return ids[id] || null; },
     querySelector: function (selector) {
       if (selector === 'link[rel="icon"]') return icon;
-      if (selector === '.theme-wave') return wave;
+      if (selector === '.brand-logo.logo-pink') return logos[0];
+      if (selector === '.brand-logo.logo-blue') return logos[1];
       return null;
     },
-    elementFromPoint: function () { return hitTarget; },
     querySelectorAll: function (selector) {
       if (selector === 'input[name="style"]') return inputs;
       if (selector === '.seg-item') return items;
@@ -48,6 +58,9 @@ function setup(savedKey, locked, withTransitions) {
       addEventListener: function (type, handler) { this[type] = handler; },
       setAttribute: function (key, value) { attrs[key] = value; },
       getAttribute: function (key) { return attrs[key]; },
+      removeAttribute: function (key) { delete attrs[key]; },
+      getBoundingClientRect: function () { return { left: 4, top: 60, width: 100, height: 50, bottom: 110 }; },
+      querySelector: function () { return null; },
       getClientRects: function () { return [1]; },
       click: function () { this.clicks = (this.clicks || 0) + 1; },
       focus: function () { doc.activeElement = this; }
@@ -59,40 +72,36 @@ function setup(savedKey, locked, withTransitions) {
     input.closest = function (selector) { return selector === '.seg-item' ? items[i] : null; };
   });
   items[0].getBoundingClientRect = function () { return { left: 120, top: 64, width: 80, height: 32 }; };
+  items[1].getBoundingClientRect = function () { return { left: 400, top: 64, width: 160, height: 32 }; };
+  function animate(frames, options) {
+    var anim = { el: this, frames: frames, options: options, cancel: function () {
+      assert.ok(!anim.cancelled); anim.cancelled = true; cancelled.push(anim);
+    } };
+    animations.push(anim);
+    return anim;
+  }
+  var stars = [element(), element(), element(), element(), element()];
+  ['flight','flightPath','leftWing','rightWing','butterfly'].forEach(function (id) { ids[id] = element(); });
+  ids.flight.setAttribute('hidden', '');
+  ids.flight.querySelectorAll = function (selector) { assert.strictEqual(selector, '.flight-stars use'); return stars; };
+  ids.flightPath.getTotalLength = function () { return 500; };
+  ids.flightPath.getPointAtLength = function (distance) {
+    var coords = this.getAttribute('d').match(/-?[0-9.]+/g).map(Number);
+    var t = distance / 500;
+    return { x: coords[0] * (1-t) + coords[coords.length-2] * t, y: coords[1] * (1-t) + coords[coords.length-1] * t };
+  };
   if (withTransitions) {
-    doc.startViewTransition = function (update) {
-      // 过渡前后各记一次主题和光环的大小；skipped 表示这次过渡被点击打断。
-      // ready 立刻兑现，finished 不自动兑现，由测试调 finish(序号) 来结束这一段，这样才能摆出「上一段还在播就开始下一段」
-      var call = { before: doc.documentElement.getAttribute('data-theme'), waveBefore: wave.style.width, skipped: false };
-      transitions.push(call);
-      update();
-      call.after = doc.documentElement.getAttribute('data-theme');
-      call.waveAfter = wave.style.width;
-      var resolveFinished, done = false;
-      // 结束这一段只能算一次，和真的 finished 一样
-      finishers.push(function () { if (done) return; done = true; resolveFinished(); });
-      return {
-        ready: Promise.resolve(),
-        finished: new Promise(function (resolve) { resolveFinished = resolve; }),
-        skipTransition: function () { call.skipped = true; }
-      };
-    };
-    doc.documentElement.animate = function (frames, options) {
-      // 和真的一样：收过一次的动画再收不重复计数
-      var anim = { frames: frames, options: options, cancel: function () { if (anim.cancelled) return; anim.cancelled = true; cancelled.push(anim); } };
-      animations.push(anim);
-      return anim;
-    };
+    stars.concat(logos, Object.values(ids)).forEach(function (el) { el.animate = animate; });
   }
   [
     'appWrap', 'settingsBtn', 'apiStatus', 'apiStatusText', 'setupCallout', 'setupGo',
-    'settingsModal', 'settingsClose', 'tab-api', 'tab-lib', 'tab-about',
+    'settingsModal', 'settingsClose', 'initialSetupHint', 'setupLater', 'tab-api', 'tab-lib', 'tab-about',
     'pane-api', 'pane-lib', 'pane-about', 'baseUrl', 'apiKey', 'model',
     'styleSeg', 'styleNote', 'count', 'genBtn', 'genBtnLabel', 'tempVal',
     'temperature', 'copyAllBtn', 'libRefresh', 'libReset', 'libCat', 'libOnlyCand', 'actionRow', 'sceneToggle',
     'visionModel', 'fixedVivid', 'fixedDaily', 'imagePick', 'imageFile', 'imageElements', 'imageRedo'
   ].forEach(function (id) { ids[id] = element(); });
-  // 转发点击时按钮不抢焦点，输入框要
+  // 原生目标
   ids.genBtn.tagName = 'BUTTON';
   ids.apiKey.tagName = 'INPUT';
   var backdrop = element();
@@ -106,9 +115,11 @@ function setup(savedKey, locked, withTransitions) {
   };
   ids.settingsModal.querySelectorAll = function () {
     var controls = [ids.settingsClose, ids['tab-api'], ids['tab-lib'], ids['tab-about']];
+    if (!ids['pane-api'].hidden && !ids.initialSetupHint.hidden) controls.push(ids.setupLater);
     return ids['pane-api'].hidden ? controls : controls.concat([ids.baseUrl, ids.apiKey, ids.model, ids.visionModel, ids.fixedVivid, ids.fixedDaily]);
   };
   ids.settingsModal.hidden = true;
+  ids.initialSetupHint.hidden = true;
   ids['pane-lib'].hidden = true;
   ids['pane-about'].hidden = true;
   ids['tab-lib'].tabIndex = -1;
@@ -119,6 +130,9 @@ function setup(savedKey, locked, withTransitions) {
   var context = {
     console: console,
     document: doc,
+    addEventListener: add, removeEventListener: remove,
+    setTimeout: function (fn, ms) { var timer = { fn: fn, ms: ms }; timers.push(timer); return timer; },
+    clearTimeout: function (t) { if (t) t.cleared = true; },
     innerWidth: 800, innerHeight: 560,
     matchMedia: function (query) {
       assert.strictEqual(query, '(prefers-reduced-motion: reduce)');
@@ -142,9 +156,14 @@ function setup(savedKey, locked, withTransitions) {
   vm.runInContext(fs.readFileSync(path.resolve(__dirname, '..', 'app.js'), 'utf8'), context, { filename: 'app.js' });
   return {
     ids: ids, doc: doc, backdrop: backdrop, storage: storage, statusLabel: statusLabel,
-    icon: icon, inputs: inputs, items: items, transitions: transitions, animations: animations, motion: motion, tokens: styleTokens,
-    wave: wave, cancelled: cancelled, setHitTarget: function (el) { hitTarget = el; },
-    finish: function (i) { finishers[i](); },
+    icon: icon, inputs: inputs, items: items, listeners: listeners, logos: logos, timers: timers, animations: animations, motion: motion, tokens: styleTokens,
+    cancelled: cancelled, stars: stars,
+    native: function (type, target) {
+      listeners[type]({ target: target });
+      assert.strictEqual(ids.flight.getAttribute('hidden'), '');
+      if (type === 'pointerdown') target.focus();
+      target.click();
+    },
     unlock: function () {
       ids.appWrap.style.display = '';
       if (observer) observer();
@@ -214,6 +233,7 @@ assert.strictEqual(ids.apiStatus.getAttribute('data-state'), 'missing');
 assert.strictEqual(ids.setupCallout.hidden, false);
 firstUse.unlock();
 assert.strictEqual(ids.settingsModal.hidden, false, '无 Key 时登录后应自动打开模型接口');
+assert.strictEqual(ids.initialSetupHint.hidden, false);
 assert.strictEqual(doc.activeElement, ids['tab-api']);
 ids.apiKey.value = 'new-key';
 ids.apiKey.change();
@@ -221,142 +241,197 @@ assert.strictEqual(firstUse.storage.apiKey, 'new-key');
 assert.strictEqual(ids.apiStatus.getAttribute('data-state'), 'ok');
 assert.strictEqual(firstUse.statusLabel.textContent, '接口已就绪');
 assert.strictEqual(ids.setupCallout.hidden, true);
+assert.strictEqual(ids.initialSetupHint.hidden, true);
 ids.settingsClose.click();
 assert.strictEqual(doc.activeElement, ids.settingsBtn);
+
+// 未配模型时也能走完首次登录，抽屉关闭后不重新弹出、不继续锁滚动。
+['settingsClose', 'setupLater', 'backdrop', 'Escape'].forEach(function (exit) {
+  var fresh = setup('', true);
+  fresh.unlock();
+  assert.strictEqual(fresh.ids.settingsModal.hidden, false);
+  assert.strictEqual(fresh.ids.initialSetupHint.hidden, false);
+  if (exit === 'Escape') assert.ok(press(fresh.doc, 'Escape'));
+  else if (exit === 'backdrop') fresh.backdrop.click();
+  else fresh.ids[exit].click();
+  assert.strictEqual(fresh.ids.settingsModal.hidden, true);
+  assert.strictEqual(fresh.doc.body.style.overflow, '');
+  assert.strictEqual(fresh.doc.activeElement, fresh.ids.settingsBtn);
+  assert.strictEqual(fresh.storage.apiKey, '');
+  fresh.ids.settingsBtn.click();
+  assert.strictEqual(fresh.ids.initialSetupHint.hidden, true);
+});
+var returning = setup('', false);
+assert.strictEqual(returning.ids.initialSetupHint.hidden, false);
+returning.ids.setupLater.click();
+assert.strictEqual(returning.ids.settingsModal.hidden, true);
 
 function chooseStyle(app, i) {
   app.inputs.forEach(function (input, index) { input.checked = index === i; });
   app.inputs[i].change();
 }
 
+
+function clean(a) {
+  assert.deepStrictEqual(a.cancelled, a.animations);
+  assert.deepStrictEqual(Object.keys(a.listeners), []);
+  assert.ok(a.timers.every(function (t) { return t.cleared; }));
+  assert.strictEqual(a.ids.flight.getAttribute('hidden'), '');
+  assert.strictEqual(a.doc.documentElement.getAttribute('data-switching'), undefined);
+  a.logos.forEach(function (logo) { assert.strictEqual(logo.getAttribute('aria-hidden'), undefined); });
+}
+
+function opacity(anim, time) {
+  var frames = anim.frames, from = frames[0];
+  for (var i = 1; i < frames.length; i++) {
+    var to = frames[i], start = from.offset || 0, end = to.offset || 1;
+    if (time <= end) return from.opacity + (to.opacity - from.opacity) * (time - start) / (end - start);
+    from = to;
+  }
+}
+
+function flight(a, index, duration, start, end) {
+  var group = a.animations.slice(-11);
+  assert.strictEqual(group.length, 11);
+  var trail = group[0], previous = group[8], logo = group[9], butterfly = group[10];
+  assert.strictEqual(trail.el, a.ids.flightPath);
+  assert.strictEqual(trail.options.duration, duration);
+  assert.strictEqual(trail.frames.length, 49);
+  assert.strictEqual(trail.frames[0].opacity, 0);
+  assert.strictEqual(trail.frames[24].opacity, .7);
+  assert.strictEqual(trail.frames[48].opacity, 0);
+  assert.strictEqual(trail.frames[0].strokeDashoffset, '185px');
+  assert.strictEqual(trail.frames[48].strokeDashoffset, '-500px');
+  assert.strictEqual(trail.el.getAttribute('stroke-dasharray'), '185 685');
+  assert.strictEqual(butterfly.el, a.ids.butterfly);
+  assert.strictEqual(butterfly.options.duration, duration);
+  assert.strictEqual(butterfly.frames.length, 49);
+  assert.ok(butterfly.frames[0].transform.startsWith('translate(' + start + ')'));
+  assert.ok(butterfly.frames[48].transform.startsWith('translate(' + end + ')'));
+  assert.ok(butterfly.frames[48].transform.endsWith('scale(0)'));
+  assert.ok(!butterfly.frames[24].transform.endsWith('scale(0)'));
+  assert.strictEqual(group[1].el, a.ids.leftWing);
+  assert.strictEqual(group[2].el, a.ids.rightWing);
+  group.slice(1, 3).forEach(function (wing) {
+    assert.strictEqual(wing.options.iterations, index ? 3 : 4);
+    assert.strictEqual(wing.options.duration, duration * .86 / (index ? 3 : 4));
+    assert.strictEqual(wing.options.easing, a.tokens['--theme-wave-ease'].trim());
+    assert.notStrictEqual(wing.frames[0].transform, wing.frames[1].transform);
+    assert.strictEqual(wing.frames[0].transform, wing.frames[2].transform);
+  });
+  group.slice(3, 8).forEach(function (star, i) {
+    assert.strictEqual(star.el, a.stars[i]);
+    assert.deepStrictEqual(Array.from(star.frames, function (f) { return f.opacity; }), [0, 1, 0]);
+  });
+  assert.strictEqual(previous.el, a.logos[1-index]);
+  assert.strictEqual(logo.el, a.logos[index]);
+  assert.strictEqual(previous.el.getAttribute('aria-hidden'), 'true');
+  assert.strictEqual(logo.options.duration, duration);
+  assert.deepStrictEqual([0, .5, .86, 1].map(function (t) {
+    return [opacity(previous, t), opacity(logo, t)];
+  }), [[1,0],[1,0],[0,1],[0,1]]);
+  assert.ok(opacity(logo, .75) > 0 && opacity(logo, .75) < 1);
+  assert.strictEqual(a.ids.flight.getAttribute('hidden'), undefined);
+  assert.strictEqual(a.doc.documentElement.getAttribute('data-switching'), 'flight');
+  assert.strictEqual(a.doc.documentElement.getAttribute('data-theme'), index ? 'luxe' : 'y2k');
+  assert.strictEqual(a.ids.styleSeg.getAttribute('data-active'), String(index));
+  assert.strictEqual(a.icon.getAttribute('href'), index ? 'assets/ssorcon-icon-blue-64.png' : 'assets/ssorcon-icon-64.png');
+  assert.strictEqual(typeof a.listeners.click, 'function');
+  assert.strictEqual(typeof a.listeners.pointerdown, 'function');
+  assert.strictEqual(a.timers[a.timers.length-1].ms, duration + 150);
+  return butterfly.onfinish;
+}
+
 async function testStyleTransition() {
   var animated = setup('test-key', false, true);
-  assert.strictEqual(animated.transitions.length, 0, '初始化不播放动画');
-  assert.strictEqual(animated.animations.length, 0);
-  assert.strictEqual(animated.wave.style.width, undefined, '初始化不动光环');
+  assert.strictEqual(animated.animations.length, 0, '初始化不播放动画');
+  clean(animated);
   assert.strictEqual(animated.icon.getAttribute('href'), 'assets/ssorcon-icon-blue-64.png');
   chooseStyle(animated, 0);
-  // 没读到令牌时用默认值：柔边 48px、1300ms。到四角最远 800px，加上柔边是 848px
-  assert.deepStrictEqual(animated.transitions, [{ before: 'luxe', after: 'y2k', waveBefore: '96px', waveAfter: '1696px', skipped: false }], '光环过渡前是柔边那么大的小圆，过渡后是长到四角的大圆');
-  assert.strictEqual(animated.icon.getAttribute('href'), 'assets/ssorcon-icon-64.png');
-  assert.strictEqual(typeof animated.doc.click, 'function', '过渡期间挂着转发点击的监听');
-  await Promise.resolve();
-  assert.strictEqual(animated.animations.length, 2, '新主题晕开一层，光环一层');
-  var bloom = animated.animations[0];
-  var ring = animated.animations[1];
-  assert.strictEqual(bloom.options.pseudoElement, '::view-transition-new(root)');
-  assert.strictEqual(bloom.options.duration, 1300);
-  assert.strictEqual(bloom.options.easing, 'cubic-bezier(0.42, 0, 0.58, 1)');
-  assert.deepStrictEqual(Array.from(bloom.frames.clipPath), ['circle(48px at 160px 80px)', 'circle(848px at 160px 80px)']);
-  assert.deepStrictEqual(Array.from(bloom.frames.maskSize), ['96px 96px', '1696px 1696px']);
-  assert.deepStrictEqual(Array.from(bloom.frames.maskPosition), ['112px 32px', '-688px -768px']);
-  assert.strictEqual(ring.options.pseudoElement, '::view-transition-group(theme-wave)');
-  assert.strictEqual(ring.options.duration, 1300);
-  assert.deepStrictEqual(Array.from(ring.frames.opacity), [1, 1, 0], '光环前段一直在，后段淡出');
-  assert.deepStrictEqual(Array.from(ring.frames.offset), [0, 0.78, 1]);
-  assert.ok(animated.animations.every(function (a) { return a.options.pseudoElement !== '::view-transition-old(root)'; }), '旧主题一直留到圆走过去，不单独淡出');
-  // 过渡还在播：动画没收，监听还挂着，光环还摆开着
-  assert.deepStrictEqual(animated.cancelled, [], '动画还在播，没有收');
-  assert.strictEqual(animated.wave.style.width, '1696px');
-  assert.strictEqual(typeof animated.doc.click, 'function');
-  animated.finish(0);
-  await Promise.resolve();
-  assert.deepStrictEqual(animated.cancelled, [bloom, ring], '过渡结束后把这一段脚本挂的动画收掉');
-  assert.strictEqual(animated.wave.style.width, '0px', '过渡结束后光环收起');
-  assert.strictEqual(animated.wave.style.left, '160px');
-  assert.strictEqual(animated.doc.click, undefined, '过渡结束后摘掉转发点击的监听');
+  var done = flight(animated, 0, 900, '160px,80px', '50px,80px');
+  var vivid = animated.ids.flightPath.getAttribute('d');
+  assert.ok(vivid.startsWith('M160 80 C95 163') && vivid.endsWith('125 150 50 80'));
+  assert.deepStrictEqual(animated.cancelled, []);
+  done();
+  clean(animated);
 
-  // 令牌跟着样式走：窄屏那组（更短、柔边更窄）
-  animated.items[1].getBoundingClientRect = function () { return { left: 400, top: 64, width: 160, height: 32 }; };
-  animated.tokens['--theme-wave-feather'] = ' 36px';
-  animated.tokens['--theme-wave-duration'] = ' 950ms';
+  animated.tokens['--theme-wave-duration'] = ' 680ms';
   animated.tokens['--theme-wave-ease'] = ' cubic-bezier(0.3, 0, 0.2, 1)';
   chooseStyle(animated, 1);
-  await Promise.resolve();
-  assert.strictEqual(animated.transitions.length, 2);
-  assert.strictEqual(animated.animations.length, 4);
-  var narrow = animated.animations[2];
-  var narrowRing = animated.animations[3];
-  assert.strictEqual(narrow.options.duration, 950);
-  assert.strictEqual(narrow.options.easing, 'cubic-bezier(0.3, 0, 0.2, 1)');
-  assert.strictEqual(narrow.frames.clipPath[0], 'circle(36px at 480px 80px)');
-  assert.strictEqual(narrow.frames.clipPath[1], 'circle(715px at 480px 80px)');
-  assert.deepStrictEqual(Array.from(narrow.frames.maskSize), ['72px 72px', '1430px 1430px']);
-  assert.strictEqual(narrowRing.options.pseudoElement, '::view-transition-group(theme-wave)');
-  assert.strictEqual(animated.transitions[1].waveBefore, '72px');
-  assert.strictEqual(animated.transitions[1].waveAfter, '1430px');
-  // 过渡还在播：这时点击落到了根节点上（浏览器在过渡期间拦点击）。动画应被截断，点击转给那个位置上真正的元素
-  animated.setHitTarget(animated.ids.genBtn);
-  animated.doc.click({ target: animated.doc.documentElement, clientX: 480, clientY: 80 });
-  assert.strictEqual(animated.transitions[1].skipped, true, '过渡中的点击把动画截断');
-  assert.strictEqual(animated.doc.click, undefined, '转发一次后就摘掉监听');
-  assert.strictEqual(animated.ids.genBtn.clicks, undefined, '动画还没走到头，点击先不转发');
-  animated.finish(1);
-  await Promise.resolve();
-  assert.strictEqual(animated.ids.genBtn.clicks, 1, '动画走到头之后，点击转给了那个位置上真正的元素');
-  assert.strictEqual(animated.doc.activeElement, null, '按钮不抢焦点');
-  assert.strictEqual(animated.wave.style.width, '0px');
-  assert.deepStrictEqual(animated.cancelled, [bloom, ring, narrow, narrowRing], '被点击截断的那一段，动画也收掉');
-
-  // 点击真的到了页面元素上（没被拦）就不转发、不截断
+  flight(animated, 1, 680, '480px,80px', '50px,80px');
+  assert.ok(animated.ids.flightPath.getAttribute('d').startsWith('M480 80 C415 163'));
+  animated.native('click', animated.ids.genBtn);
+  assert.strictEqual(animated.ids.genBtn.clicks, 1);
+  assert.strictEqual(animated.doc.activeElement, null, '按钮未被脚本补焦点');
+  assert.strictEqual(animated.doc.documentElement.getAttribute('data-theme'), 'luxe');
+  clean(animated);
+  animated.items[0].querySelector = function () {
+    return { clientWidth: 20, getBoundingClientRect: function () { return { left: 52, top: 128, width: 20, height: 20 }; } };
+  };
   chooseStyle(animated, 0);
-  animated.setHitTarget(animated.ids.apiKey);
-  animated.doc.click({ target: animated.items[1], clientX: 480, clientY: 80 });
-  assert.strictEqual(animated.transitions[2].skipped, false, '到达页面的点击不截断动画');
-  assert.strictEqual(typeof animated.doc.click, 'function');
-  // 被拦住的点击落在输入框上：转发后把焦点也放进去
-  animated.doc.click({ target: animated.doc.documentElement, clientX: 480, clientY: 80 });
-  animated.finish(2);
-  await Promise.resolve();
-  assert.strictEqual(animated.ids.apiKey.clicks, 1);
+  flight(animated, 0, 680, '62px,138px', '50px,80px');
+  assert.ok(animated.ids.flightPath.getAttribute('d').startsWith('M62 138 C62 110'));
+  animated.native('pointerdown', animated.ids.apiKey);
+  animated.ids.apiKey.value = 'typing';
   assert.strictEqual(animated.doc.activeElement, animated.ids.apiKey);
-  assert.strictEqual(animated.ids.genBtn.clicks, 1, '生成按钮没有被多点一次');
-  assert.strictEqual(animated.transitions[2].skipped, true);
+  assert.strictEqual(animated.doc.activeElement.value, 'typing');
+  assert.strictEqual(animated.ids.apiKey.clicks, 1);
+  assert.strictEqual(animated.ids.genBtn.clicks, 1);
+  assert.strictEqual(animated.doc.documentElement.getAttribute('data-theme'), 'y2k');
+  clean(animated);
 
-  // 上一段还在播就开始下一段（比如用键盘连着切两次）。新的一段一开始就要收掉上一段脚本挂的动画：
-  // 留着它们的话，两段挨得近时新版 Chrome 会整页崩溃
   var overlap = setup('test-key', false, true);
-  overlap.items[1].getBoundingClientRect = function () { return { left: 400, top: 64, width: 160, height: 32 }; };
-  chooseStyle(overlap, 0);
-  await Promise.resolve();
-  var running = overlap.animations.slice();
-  assert.strictEqual(running.length, 2);
-  assert.deepStrictEqual(overlap.cancelled, [], '上一段的动画还在播');
-  var staleForward = overlap.doc.click;
-  assert.strictEqual(overlap.wave.style.width, '1696px');
-  chooseStyle(overlap, 1);
-  assert.deepStrictEqual(overlap.cancelled, running, '新一段开始时，先把上一段还在播的动画收掉');
-  assert.strictEqual(overlap.transitions.length, 2);
-  assert.strictEqual(overlap.transitions[1].waveBefore, '96px', '新的一段截图之前，光环重新摆回小圆');
-  assert.strictEqual(overlap.transitions[1].waveAfter, '1454px');
-  assert.notStrictEqual(overlap.doc.click, staleForward, '挂上的是新一段的监听，上一段的还在等它自己的收尾');
-  await Promise.resolve();
-  assert.strictEqual(overlap.animations.length, 4);
-  var next = overlap.animations.slice(2);
-  // 上一段的收尾来晚了：正常情况下浏览器一跳过它就兑现，这里故意拖到下一段的动画挂上之后。
-  // 它只收得到自己那一段的动画，不摘下一段的监听，也不动下一段摆好的光环
-  overlap.finish(0);
-  await Promise.resolve();
-  assert.deepStrictEqual(overlap.cancelled, running, '上一段迟到的收尾不碰下一段的动画');
-  assert.strictEqual(typeof overlap.doc.click, 'function', '上一段的收尾不摘下一段的监听');
-  assert.notStrictEqual(overlap.doc.click, staleForward, '挂着的是下一段自己的监听');
-  assert.strictEqual(overlap.wave.style.width, '1454px', '光环还是下一段摆开的大小');
-  overlap.finish(1);
-  await Promise.resolve();
-  assert.deepStrictEqual(overlap.cancelled, running.concat(next), '下一段结束时收掉自己的动画');
-  assert.strictEqual(overlap.doc.click, undefined);
-  assert.strictEqual(overlap.wave.style.width, '0px', '最新的一段结束时才把光环归零');
+  overlap.items[1].getBoundingClientRect = overlap.items[0].getBoundingClientRect;
+  var stale, last;
+  for (var i = 0; i < 30; i++) {
+    var running = overlap.animations.slice(), oldListener = overlap.listeners.click;
+    chooseStyle(overlap, i % 2);
+    assert.strictEqual(overlap.animations.length, (i + 1) * 11);
+    assert.deepStrictEqual(overlap.cancelled, running, '新一段开始时先收干净上一段');
+    last = flight(overlap, i % 2, 900, '160px,80px', '50px,80px');
+    var route = overlap.ids.flightPath.getAttribute('d');
+    if (i % 2) assert.notStrictEqual(route, vivid, '同样起终点也要区分起伏与滑翔');
+    else assert.strictEqual(route, vivid);
+    if (stale) {
+      stale();
+      oldListener();
+      overlap.timers[i - 1].fn();
+      assert.deepStrictEqual(overlap.cancelled, running, '迟到的回调不取消新动画');
+      assert.notStrictEqual(overlap.listeners.click, oldListener);
+      assert.strictEqual(overlap.ids.flightPath.getAttribute('d'), route);
+      assert.strictEqual(overlap.ids.flight.getAttribute('hidden'), undefined);
+      assert.strictEqual(overlap.listeners.click, overlap.listeners.scroll);
+    }
+    stale = last;
+  }
+  last();
+  clean(overlap);
+  assert.strictEqual(overlap.doc.documentElement.getAttribute('data-theme'), 'luxe');
 
   animated.motion.matches = true;
   chooseStyle(animated, 1);
-  assert.strictEqual(animated.transitions.length, 3, '每次切换重新读取减少动态效果设置');
+  assert.strictEqual(animated.animations.length, 33, '每次切换重新读取减少动态效果设置');
   assert.strictEqual(animated.doc.documentElement.getAttribute('data-theme'), 'luxe');
   assert.strictEqual(animated.icon.getAttribute('href'), 'assets/ssorcon-icon-blue-64.png');
-
-  var unsupported = setup('test-key', false);
-  chooseStyle(unsupported, 0);
-  assert.strictEqual(unsupported.doc.documentElement.getAttribute('data-theme'), 'y2k');
-  assert.strictEqual(unsupported.icon.getAttribute('href'), 'assets/ssorcon-icon-64.png');
+  clean(animated);
+  ['resize','scroll','orientationchange','pagehide','visibilitychange','change','timer'].forEach(function (event) {
+    var a = setup('test-key', false, true);
+    chooseStyle(a, 0);
+    if (event === 'timer') a.timers[0].fn();
+    else a.listeners[event]();
+    clean(a);
+    assert.strictEqual(a.doc.documentElement.getAttribute('data-theme'), 'y2k');
+  });
+  ['animate','getTotalLength','getPointAtLength','throw'].forEach(function (missing) {
+    var unsupported = setup('test-key', false, missing !== 'animate');
+    if (missing === 'throw') unsupported.ids.leftWing.animate = function () { throw Error('animation'); };
+    else delete unsupported.ids.flightPath[missing];
+    chooseStyle(unsupported, 0);
+    assert.strictEqual(unsupported.animations.length, missing === 'throw' ? 1 : 0);
+    assert.strictEqual(unsupported.doc.documentElement.getAttribute('data-theme'), 'y2k');
+    assert.strictEqual(unsupported.icon.getAttribute('href'), 'assets/ssorcon-icon-64.png');
+    clean(unsupported);
+  });
 }
 
 testStyleTransition().then(function () {

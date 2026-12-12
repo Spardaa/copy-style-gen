@@ -36,6 +36,39 @@ async function testStringApiError(context) {
   });
 }
 
+async function testCopyCleanup(context) {
+  var doc = context.document, text = '测试标题\n\n测试正文', mounted = [], selected, calls = [];
+  context.isSecureContext = true;
+  context.navigator = { clipboard: { writeText: async function (value) { calls.push(value); } } };
+  doc.body.appendChild = function (node) { mounted.push(node); node.parentNode = this; };
+  doc.body.removeChild = function (node) {
+    assert.strictEqual(mounted.pop(), node);
+    node.parentNode = null;
+  };
+  doc.createElement = function (tag) {
+    assert.strictEqual(tag, 'textarea');
+    return { style: {}, focus: function () {}, select: function () { selected = this.value; } };
+  };
+  assert.strictEqual(await context.api.copyText(text), true);
+  assert.deepStrictEqual(calls, [text]);
+  assert.strictEqual(selected, undefined);
+  context.navigator.clipboard.writeText = async function () { throw Error('denied'); };
+  for (var mode of ['success', 'refused', 'throw', 'missing']) {
+    var command = undefined;
+    selected = null;
+    if (mode === 'missing') delete doc.execCommand;
+    else doc.execCommand = function (name) {
+      command = name;
+      if (mode === 'throw') throw Error('denied');
+      return mode === 'success';
+    };
+    assert.strictEqual(await context.api.copyText(text), mode === 'success');
+    assert.strictEqual(command, mode === 'missing' ? undefined : 'copy');
+    assert.strictEqual(selected, text);
+    assert.strictEqual(mounted.length, 0, '复制结束不能残留含原文的临时输入框');
+  }
+}
+
 async function run() {
   var events = [];
   var requests = [];
@@ -109,7 +142,7 @@ async function run() {
 
   vm.createContext(context);
   var app = fs.readFileSync(path.resolve(__dirname, '..', 'app.js'), 'utf8');
-  app = app.replace(/\}\)\(\);\s*$/, 'window.api = { callLLMCore: callLLMCore, httpStatusHint: httpStatusHint };\n})();');
+  app = app.replace(/\}\)\(\);\s*$/, 'window.api = { copyText: copyText, callLLMCore: callLLMCore, httpStatusHint: httpStatusHint };\n})();');
   vm.runInContext(app, context, { filename: 'app.js' });
   await ids.genBtn.onclick();
   await new Promise(function (resolve) { setTimeout(resolve, 10); });
@@ -144,6 +177,7 @@ async function run() {
   };
   await assert.rejects(context.api.callLLMCore([], 0.3, 1200), /x/);
   await testStringApiError(context);
+  await testCopyCleanup(context);
 
   console.log('app flow tests passed');
 }
