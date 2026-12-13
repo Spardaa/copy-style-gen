@@ -50,9 +50,10 @@
       max = Math.max(max,v);
       return [v];
     }
-    async function history() {
+    async function history(highest) {
       var rows = (await net.list(X.catalog)).map(version);
-      if (!rows.length || rows[0] < max || rows.some(function (v,i) { return i && rows[i-1] <= v; })) throw 'unknown';
+      if (!rows.length || rows[0] < max || rows[0] < highest) throw 'stale';
+      if (rows.some(function (v,i) { return i && rows[i-1] <= v; })) throw 'unknown';
       return rows;
     }
     async function get(v) {

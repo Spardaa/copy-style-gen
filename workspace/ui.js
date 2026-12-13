@@ -37,7 +37,7 @@
       return W.sync.client(next,function (r) { if (epoch === id) saves.progress(r); });
     }
     var sync = client(cloud ? cloud.current() : W.sync.memory()), data, ready = false, readTicket = 0, updated;
-    var mode = '', trigger, overflow, timer, loading, detailUrls;
+    var mode = '', trigger, overflow, timer, loading, detailUrls, redraw;
     var browseUI = {
       show: show, close: close, focus: focus, refocus: refocus, toggle: toggle, copy: copy, paint: paint,
       trial:function () { return cloud && !sync.cloud; }, ready: function () { return ready; }, mode: function () { return mode; },
@@ -51,14 +51,17 @@
       ready: function () { return ready; },
       redo: function () { editor.redo(); },
       detail: function (id) { openEditor('detail', C.byId(data.items,id)); },
-      refresh: function (saved) {
+      refresh: function (saved, done) {
+        var adding = saved && (mode === 'add' || mode === 'pair');
         if (saved && mode === 'add' && !browse.query()) browse.reset();
         readTicket++;
         ready = true;
         updated = new Date().toLocaleTimeString();
         if (cloud) cloud.status({state:'ready'});
-        paint();
         status('可用');
+        if (adding) done();
+        paint(saved);
+        if (done && !adding) done();
       }
     };
     var saves = W.createSubmission(sync, submissionUI);
@@ -81,7 +84,7 @@
       detailUrls.clear();
       cards = cards.filter(function (c) { return c.reset(next.scope); });
       ['listing','browseTools','marks','bar','total','libraryState'].forEach(function (id) { $(id).innerHTML = ''; });
-      data = updated = null;
+      data = updated = redraw = null;
       ready = false;
       sync = flow.sync = client(next);
       browse = W.createBrowse(sync,icons,browseUI);
@@ -199,15 +202,16 @@
           return btn('resume', task.title + number + (task.op.result.state === 'unregistered' ? '未登记，继续登记' : '待确认，继续核对'), 'mini-action', task.op.operationId);
         }).join('');
     }
-    function paint() {
+    function paint(saved, ids) {
       data = sync.current();
       browse.reconcile(data);
-      if (editor && !saves.busy()) editor.reconcile(mode);
-      if (sync.cloud && library.hidden) return;
-      browse.drawList();
+      if (!saved && editor && !saves.busy()) editor.reconcile(mode);
+      redraw = sync.cloud && library.hidden;
+      if (redraw) return;
+      browse.drawList(ids && (C.byId(data.items,ids[0]) ? ids[0] : ids[1]));
       browse.marks.draw();
     }
-    async function refresh(force) {
+    async function refresh(force, ids) {
       if ((!force && library.hidden) || saves.busy() || (cloud && cloud.waiting())) return;
       var ticket = ++readTicket;
       ready = false;
@@ -218,7 +222,7 @@
       if (ticket !== readTicket) return;
       ready = result.state === 'ready';
       if (ready || result.error === 'review') updated = new Date().toLocaleTimeString();
-      if (sync.current() && (sync.current() !== data || (ready && !data.items.length))) paint();
+      if (sync.current() && (redraw || ids || sync.current() !== data || (ready && !data.items.length))) paint(false,ids);
       else if (!ready && data && !data.items.length) $('listing').textContent = '';
       var messages = { ready: '可用', disconnected: '未连接，请重新读取', failed: '读取失败，请重试',
         readonly: result.error === 'random' ? '只读，请使用支持安全随机编号的浏览器' : '只读，请检查目录版本' };
@@ -235,7 +239,7 @@
       }
       status(messages[result.state] || '读取中断，请刷新');
     }
-    function go(button) {
+    function go(button, ids) {
       if (mode || $('appWrap').style.display === 'none') return;
       if (!$('settingsModal').hidden && api.dismissSetup) api.dismissSetup(button);
       if (!$('settingsModal').hidden) return;
@@ -251,11 +255,11 @@
       document.title = 'Ssorcon 工作台 · ' + (library.hidden ? '文案工坊' : '创作积累库');
       (document.scrollingElement || document.documentElement || document.body).scrollTop = 0;
       if (data && sync.cloud && library.hidden) browse.hide();
-      else if (data) {
+      else if (data && !redraw && !ids) {
         if (sync.cloud) browse.drawList();
         browse.marks.draw();
       }
-      if (!library.hidden) refresh();
+      if (!library.hidden) refresh(false,ids);
     }
 
     function configure() {
@@ -284,8 +288,7 @@
       },
       view: function (ids) {
         browse.reset();
-        go(document.querySelector('.modules [data-go="library"]'));
-        browse.drawList(data && C.byId(data.items, ids[0]) ? ids[0] : ids[1]);
+        go(libraryTab,ids);
       }
     };
     function openEditor(act, item) {

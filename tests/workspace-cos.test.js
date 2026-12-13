@@ -116,6 +116,54 @@ async function claim() {
   state(await c.read(),'ready');assert.equal(stale,2);
   audit(net);
 }
+// 同一个前缀一直返回旧首项。对象本身照常按路径取回，首读不能猜测更高版。
+async function knownVersion() {
+  var {net,c,seed,key,edit,X,version}=environment();
+  seed(20);
+  var previous;
+  net.handle=async(q,run)=>{
+    if(q.op!=='list'||q.prefix!==X.catalog) return run();
+    if(!previous) previous=await (await run()).text();
+    return new Response(previous);
+  };
+  state(await c.read(),'ready');
+  var t=edit();
+  state(await c.save(t.op,t.change),'saved');
+  var other=environment(net).c, from=net.calls.length;
+  state(await other.read(),'ready');
+  assert.equal(other.current().version,20);
+  assert.deepEqual(net.calls.slice(from).map(q=>q.op),['list','get']);
+  assert.equal(net.calls.at(-1).key,key(20));
+  state(await c.read(),'ready');
+  assert.equal(net.calls.at(-1).key,key(21));
+  assert.deepEqual(plain(c.current()),plain(t.op.target));
+
+  var original=net.objects.get(key(21));
+  net.objects.delete(key(21));
+  assert.equal(state(await c.read(),'failed').error,'missing');
+  assert.match(X.hint('missing'),/未读到指定版本/);
+  assert.equal(c.highest(),21);
+  seed(21,version(21));
+  assert.equal(state(await c.read(),'readonly').error,'mismatch');
+  assert.deepEqual(plain(c.current()),plain(t.op.target));
+  assert(!(await c.restore(20)).restore);
+  seed(21,'broken');
+  from=net.calls.length;
+  assert.equal(state(await c.read(),'readonly').error,'corrupt');
+  assert.deepEqual(net.calls.slice(from).filter(q=>q.op==='get').map(q=>q.key),[key(21),key(21)]);
+  assert.equal(c.highest(),21);
+  await assert.rejects(c.history(),error('stale'));
+  var restore=await c.restore(20);
+  assert.equal(state(await c.confirmRestore(restore),'readonly').error,'stale');
+  assert(!net.objects.has(key(22)));
+  seed(21,{...version(21),format:2});
+  assert.equal(state(await c.read(),'readonly').error,'upgrade');
+  assert.equal(c.highest(),21);
+  net.objects.set(key(21),original);
+  state(await c.read(),'ready');
+  assert.equal(net.calls.filter(q=>q.op==='put').length,1);
+  audit(net);
+}
 async function missing() {
   var {net,c,seed,key,edit}=environment();
   seed(20);await c.read();
@@ -705,7 +753,7 @@ async function settings() {
   assert.equal((await broken.sync().read()).error,'storage');
 }
 (async()=>{
-  for (var fn of [probe,claim,missing,lostTwice,checkRace,confirmCorrupt,concurrent,upload,cancel,refreshParts,restore,lostRestore,preview,pages,settings,uploadFaults,responseHandling,mediaActions,transferCost]) {
+  for (var fn of [probe,claim,knownVersion,missing,lostTwice,checkRace,confirmCorrupt,concurrent,upload,cancel,refreshParts,restore,lostRestore,preview,pages,settings,uploadFaults,responseHandling,mediaActions,transferCost]) {
     await fn();
     console.log('COS mock passed',fn.name);
   }

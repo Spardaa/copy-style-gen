@@ -49,7 +49,7 @@
   function client(store, notify, interval) {
     var data = null, highest = -1, readonly = false, readNumber = 0, reading, review, reviewed, author, evidence;
     function category(error,fallback) {
-      return store.cloud && ['offline','denied','bucket','empty','sdk','disconnected','storage','badConfig','config'].indexOf(error) >= 0 ? error : fallback;
+      return store.cloud && ['offline','denied','bucket','empty','sdk','disconnected','storage','badConfig','config','stale','missing'].indexOf(error) >= 0 ? error : fallback;
     }
     function begin(base, itemIds, files, reading, existingId) {
       files = files || [];
@@ -85,26 +85,54 @@
       if (!data || data.version < d.version) data = d;
       highest = Math.max(highest, d.version);
     }
-    async function head() {
+    async function head(allowKnown, op, ticket) {
       var list = await store.list(0, 1);
-      if (!list.length || list[0] < highest) list = await store.list(0, 1);
-      if (!list.length && store.empty && store.empty() && highest < 0) throw 'empty';
-      if (!list.length || list[0] < highest) throw 'stale';
-      return list[0];
-    }
-    async function latest(readTicket) {
-      var v = await head(), d = await store.get(v);
-      if (readTicket && readTicket !== readNumber) throw 'stale';
-      if (v < highest) throw 'stale';
-      if (store.cloud && !C.valid(d,v) && !(d && d.format > 1)) {
-        // 同一路径绕过缓存复查，拒读或超时不能提供恢复入口。
-        d = await store.get(v);
-        if ((readTicket && readTicket !== readNumber) || v < highest) throw 'stale';
+      if (op && ticket !== op.attempt) throw 'stale';
+      if (list.length && list[0] >= highest) return list[0];
+      if (op && highest >= 0) {
+        // 写前等列表追上。409 后重做仍用本轮的剩余时间，手动重试才重新计时。
+        var delays = [200,400,700,900], wait = op.listWait;
+        if (!wait || wait.ticket !== ticket) wait = op.listWait = { ticket:ticket, index:0, end:Date.now()+2200 };
+        while (ticket === op.attempt && wait.index < delays.length) {
+          var ms = Math.min(delays[wait.index++], wait.end - Date.now());
+          if (ms <= 0) break;
+          await new Promise(function (done) { setTimeout(done,ms); });
+          if (ticket !== op.attempt) throw 'stale';
+          list = await store.list(0, 1);
+          if (ticket !== op.attempt) throw 'stale';
+          if (list.length && list[0] >= highest) return list[0];
+        }
+        throw 'stale';
       }
-      if (store.cloud && data && data.version === v && C.valid(d,v) && !C.same(data,d)) throw 'stale';
+      list = await store.list(0, 1);
+      if (!list.length && store.empty && store.empty() && highest < 0) throw 'empty';
+      if (list.length && list[0] >= highest) return list[0];
+      // 只借用版号，下面仍须从存储读回并校验。恢复和复查必须由列表确认最高版。
+      if (allowKnown && highest >= 0) return highest;
+      throw 'stale';
+    }
+    async function latest(readTicket, op, ticket) {
+      var v = await head(!op,op,ticket), d;
+      for (var attempt = 0; ; attempt++) {
+        d = await store.get(v);
+        if (readTicket && readTicket !== readNumber) throw 'stale';
+        if (v >= highest && store.cloud && !C.valid(d,v) && !(d && d.format > 1)) {
+          // 同一路径绕过缓存复查，拒读或超时不能提供恢复入口。
+          d = await store.get(v);
+          if (readTicket && readTicket !== readNumber) throw 'stale';
+        }
+        if (v >= highest) break;
+        // 旧读取在另一笔保存之后才返回，改查新版本，不能用旧回信覆盖它。
+        if (attempt) throw 'stale';
+        v = op ? await head(false,op,ticket) : highest;
+      }
       if (!C.valid(d, v)) {
         highest = v;
         readonly = d && d.format > 1 ? 'upgrade' : 'corrupt';
+        throw readonly;
+      }
+      if (store.cloud && data && data.version === v && !C.same(data,d)) {
+        readonly = 'mismatch';
         throw readonly;
       }
       accept(d);
@@ -127,7 +155,7 @@
         return state(op, op.operationId ? 'ready' : 'readonly', op.operationId ? null : 'random');
       } catch (e) {
         if (ticket !== readNumber) return op.result.state === 'cancelled' ? op.result : state(op, 'cancelled');
-        if (store.cloud && ['corrupt','upgrade'].indexOf(e) < 0) {
+        if (store.cloud && ['corrupt','upgrade','mismatch'].indexOf(e) < 0) {
           return state(op,'failed',category(e,'unknown'));
         }
         if (readonly) return state(op, 'readonly', readonly);
@@ -135,7 +163,7 @@
       }
     }
     async function history() {
-      if (store.history) return store.history();
+      if (store.history) return store.history(highest);
       var page, all = [];
       do {
         page = await store.list(all.length, 1000);
@@ -220,7 +248,7 @@
               return op.cancelRequested ? cancelled(op) : uncertain(op, true);
             }
           }
-        } catch (e) { return ticket === op.attempt ? uncertain(op) : op.result; }
+        } catch (e) { return ticket === op.attempt ? uncertain(op,false,e) : op.result; }
       }
       if (ticket !== op.attempt) return op.result;
       if (!C.valid(found, target.version)) return uncertain(op);
@@ -266,9 +294,14 @@
     }
     async function prepare(op, ticket) {
       var d;
-      try { d = await latest(); }
+      try { d = await latest(null,op,ticket); }
       catch (e) {
         if (ticket !== op.attempt) return op.result;
+        // 此时还未写入，或原目标已精读确认属于另一笔。重试必须重新查新、比较差异。
+        if (e === 'stale' && !readonly) {
+          op.target = null;
+          return state(op,'paused','stale');
+        }
         if (op.target) return uncertain(op);
         if (readonly) return state(op, 'readonly', readonly);
         return state(op, op.completeFile ? 'unregistered' : 'failed', category(e,'read'));
@@ -375,7 +408,7 @@
         d.restoredFrom = d.version;
         stamp(op, d, v);
         return write(op, ticket);
-      } catch (e) { return ticket === op.attempt ? state(op, 'readonly', 'read') : op.result; }
+      } catch (e) { return ticket === op.attempt ? state(op, 'readonly', e === 'stale' ? e : 'read') : op.result; }
     }
     async function reviewRestore(other) {
       if (store.cloud || !review || other === api) return false;

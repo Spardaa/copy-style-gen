@@ -393,6 +393,28 @@ async function protection() {
   box.crypto = crypto;
 }
 
+async function readDuringWrite() {
+  var entered = deferred(), gate = deferred(), hold = false;
+  var store = S.memory([version(20)], async function (method, v, run) {
+    if (hold && method === 'get' && v === 20) {
+      hold = false;
+      entered.resolve();
+      await gate.promise;
+    }
+    return run();
+  });
+  var client = S.client(store);
+  status(await client.read(), 'ready');
+  hold = true;
+  var old = client.read();
+  await entered.promise;
+  status(await save(client, item('保存期间的旧读取')), 'saved');
+  gate.resolve();
+  assert.strictEqual(status(await old, 'ready').version, 21);
+  assert.strictEqual(client.current().version, 21);
+  assert.deepStrictEqual(plain(await client.history()), [21,20]);
+}
+
 async function performanceCheck(count) {
   var latest = version(count), samples = [], totals = {};
   for (var k = 0; k < 1000; k++) latest.items.push(item('样本' + k, ['blue','daily']).item);
@@ -457,6 +479,7 @@ async function performanceCheck(count) {
   await cancelMissing();
   await interrupt();
   await protection();
+  await readDuringWrite();
   await performanceCheck(1000);
   await performanceCheck(10000);
   console.log('workspace sync tests passed');

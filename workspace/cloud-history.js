@@ -18,7 +18,7 @@
       if (disposed || busy) return;
       busy = true;
       try { await fn(); }
-      catch (e) { render('暂时无法完成核对，仍为只读。请检查连接后重试。'); }
+      catch (e) { render(e === 'stale' ? W.cos.hint(e) : '暂时无法完成核对，仍为只读。请检查连接后重试。'); }
       finally { busy = false; }
     }
     function review() {
@@ -47,7 +47,7 @@
       var r = await promise;
       if (disposed) return;
       if (r.state === 'uncertain') {
-        render('恢复结果待确认。' + button('cosCheck','重新核对') +
+        render('恢复结果待确认。' + (r.error === 'stale' ? W.cos.hint(r.error) : '') + button('cosCheck','重新核对') +
           (r.next.indexOf('retry') >= 0 ? button('cosCancel','取消') + button('cosRetry','按原编号重试') : ''));
         bind('cosCheck',function () { return settle(sync.check(draft)); });
         if (r.next.indexOf('retry') >= 0) {
@@ -61,6 +61,7 @@
       if (disposed) return;
       if (r.state === 'cancelled') render('已停止重试，请刷新核对最新目录。');
       else if (r.state === 'saved') review();
+      else if (r.error === 'stale') render(W.cos.hint(r.error));
       else render('恢复已停止。请刷新目录，重新核对最高版号和历史版本。');
     }
     function list() {
@@ -99,6 +100,7 @@
       var state = await sync.read();
       if (disposed) return;
       if (state.error === 'review') return review();
+      if (state.error === 'stale') return render(W.cos.hint(state.error));
       if (state.error !== 'corrupt') return render('仅在确认目录损坏后可恢复。请刷新查看当前状态。');
       versions = (await sync.history()).filter(function (n) { return n < sync.highest(); });
       if (disposed) return;

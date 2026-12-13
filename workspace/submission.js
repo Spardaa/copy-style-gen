@@ -15,7 +15,6 @@
       if (result.state === 'unregistered') {
         foot.innerHTML = '<span role="status">文件已上传，尚未入库</span>' + btn('later','稍后处理') + btn('resume','继续登记','cta');
       } else if (result.state === 'conflict') {
-        ui.refresh(false);
         var diff = result.differences;
         if (submission.op.change.type === 'remove') {
           foot.innerHTML = diff.remote.item ?
@@ -30,11 +29,13 @@
           (result.next.indexOf('cancel') >= 0 ? btn('cancelOp','取消') : '') +
           (result.next.indexOf('retry') >= 0 ? btn('retry', '按原编号重试', 'cta') : '');
       } else {
-        foot.innerHTML = '<span role="status">' + (result.state === 'readonly' ? '只读，请刷新' :
+        foot.innerHTML = '<span role="status">' + (result.error === 'stale' && sync.cloud ? W.cos.hint('stale') :
+          result.state === 'readonly' ? '只读，请刷新' :
+          result.state === 'paused' && submission.op.clashes >= 2 ? '连续两次有其他操作先保存，已暂停，请重试。' :
           result.state === 'paused' ? '已暂停' : '保存失败') + '</span>' + btn('remote', '取消') +
           (result.next.indexOf('retry') >= 0 ? btn('retry', '重试', 'cta') : '');
       }
-      if (sync.cloud && ['offline','denied','bucket','corrupt','upgrade','review','mergeRejected'].indexOf(result.error) >= 0) {
+      if (sync.cloud && ['offline','denied','bucket','corrupt','upgrade','mismatch','missing','review','mergeRejected'].indexOf(result.error) >= 0) {
         var prefix = submission.op.plan && result.error === 'denied' && result.state === 'paused' ? '上传或合并被拒。' : '';
         foot.insertAdjacentHTML('afterbegin','<span class="field-help">' + prefix + W.cos.hint(result.error) + '</span>');
       }
@@ -63,9 +64,8 @@
         close();
         note('已取消');
       } else if (result.state === 'saved') {
-        ui.refresh(true);
         unlock();
-        current.done();
+        ui.refresh(true,current.done);
         if (current.op.registered) return ui.detail(current.op.registered);
         var change = current.op.change;
         if (change.type === 'remove') note(sync.cloud ? '已从积累库移除' : '已从本页暂存移除');
@@ -82,6 +82,7 @@
     function saveAction(act) {
       var op = submission.op, state = op.result.state;
       if (op.aborting) return;
+      if (state === 'conflict' && ['remote','close','redo'].indexOf(act) >= 0) ui.refresh(false);
       if (act === 'close') {
         if (state === 'uncertain' || state === 'unregistered') return ui.leave(submission);
         if (op.plan && (state === 'uploading' || state === 'paused')) return settle(Promise.resolve(sync.cancel(op)));
