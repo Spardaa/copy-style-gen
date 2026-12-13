@@ -62,8 +62,16 @@
     return flagged(item) ? '<div class="fact-detail"><strong>原卡有事实提示</strong>' +
       item.origin.facts.map(function (s) { return '<p>' + safe(s) + '</p>'; }).join('') + '</div>' : '';
   }
-  function tile(data, a, chosen, icons, urls, hits) {
-    var picked = chosen[C.slot(a.kind)] === a.id, phrase = !a.files && C.phrase(a.text);
+  var bookmark = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z"/></svg>';
+  function markLabel(on, detail) {
+    return bookmark + (on ? (detail ? '取消标记' : '已标记') : '标记');
+  }
+  function markButton(a, on, detail) {
+    return btn('mark', markLabel(on, detail), detail ? 'cta' : 'label-action', a.id,
+      'aria-pressed="' + on + '" aria-label="' + (on ? '取消标记' : '标记') + ' ' + safe(a.name || a.text) + '"');
+  }
+  function tile(data, a, marked, icons, urls, hits) {
+    var picked = !!marked[a.id], phrase = !a.files && C.phrase(a.text);
     var kind = kinds[a.kind] + (phrase ? ' · 句式' : '');
     if (a.kind === 'template' && W.mediaView.movie(a)) kind += ' · 视频';
     var meta = (hits ? '命中 ' : '') + safe(tagsText(data, hits || a.tags)), name = safe(a.files ? a.name : a.text);
@@ -76,37 +84,7 @@
       (a.files ? '<span class="tile-title ell" title="' + name + '">' + name + '</span>' :
         btn('copyItem', icons.copy + '复制' + (phrase ? '句式' : kind), 'mini-action', a.id)) +
       flag(a) + '<span class="tile-meta' + (hits ? '' : ' ell') + '" title="' + meta + '">' + (meta || '未加标签') + '</span></div>' +
-      btn('choose', picked ? '已加入' : icons.plus + '加入', 'label-action', a.id,
-        'aria-pressed="' + picked + '" aria-label="' + (picked ? '移出组合' : '加入组合') + ' ' + name + '"') + '</div></article>';
-  }
-  function preview(data, chosen, icons, urls, active, query) {
-    var source = query && chosen.source === query.id ? query : C.byId(data.items,chosen.source);
-    var visual = (active === 'source' ? source : C.byId(data.items,chosen[active])) || source || C.byId(data.items,chosen.template);
-    var thumb = visual && (visual.temporary || (urls && urls.get(visual.files.cover || visual.files.thumb)));
-    var barImage = thumb ? '<img alt="" src="' + safe(thumb) + '">' : '';
-    if (visual && visual.files && urls && urls.image && (visual.files.cover || visual.files.thumb)) {
-      barImage = urls.image(visual.files.cover || visual.files.thumb,'alt=""');
-    }
-    var frame = W.mediaView.visual(visual,chosen,icons,urls,source);
-    var n = Object.keys(chosen).length, first, warning;
-    var out = '<header class="preview-head"><h2 class="panel-title">组合预览</h2>' +
-      (n ? btn('clearMix', '清空', 'mini-action') : '') + '</header>' +
-      '<div id="mixVisual">' + frame + '</div>';
-    ['title','body'].forEach(function (k) {
-      var a = C.byId(data.items, chosen[k]);
-      first = first || a;
-      warning = warning || flag(a);
-      out += '<div class="compose-line">' + (a ? '<div class="words grow ' + (k === 'title' ? 'card-title' : 'card-lines') +
-        '">' + words(a.text) + flag(a) + '</div>' + btn('drop', icons.x, 'icon-btn remove-item', k, 'aria-label="移出' + kinds[k] + '"') :
-        btn('jump', icons.plus + '选' + kinds[k], 'slot', k)) + '</div>';
-    });
-    return {
-      frame: frame, content: out + '<div class="copy-row">' + (warning || '<span class="opt">' + (n ? '再选同类可替换' : '点素材下方的「加入」开始组合') +
-        '</span>') + (first ? btn('copyMix', icons.copy + '复制文字', 'act act-solid') : '') + '</div>',
-      bar: barImage + '<div class="grow"><strong class="ell">已选 ' + n + ' 项</strong><span id="barNote" class="ell bar-note" role="status"></span><span class="ell opt">' +
-        (first ? safe(first.text) : visual ? safe(visual.name) : '点「加入」试搭素材') + '</span></div>' + btn('peek', '组合预览', 'act act-solid'),
-      foot: (n ? btn('clearMix', '清空') : '') + btn('close', '继续挑选', 'cta')
-    };
+      markButton(a, picked) + '</div></article>';
   }
   function add(kind, icon) {
     return tabs(kind) + (C.media(kind) ? W.mediaView.input(kind,icon) : '<label class="field-label" for="entryName">' + (kind === 'title' ? '标题' : '正文') + '</label>' +
@@ -141,7 +119,7 @@
       data.dims.map(function (d) { return btn('insert', '{' + safe(d.name) + '}', 'chip pick', d.id); }).join('') +
       '</div><div class="row field"><input class="control grow" id="fieldName" placeholder="自定义空位，如妆容" aria-label="自定义空位">' +
       btn('insert', '插入空位', 'ghost-btn', 'custom') + '</div><h3 class="field card-title">句式预览</h3>' +
-      '<div id="phrasePreview" class="sheet-text words"></div><p class="field-help">保存会更新这一条，组合里也会同步。</p>';
+      '<div id="phrasePreview" class="sheet-text words"></div><p class="field-help">保存后会更新这一条，详情里可以恢复原文。</p>';
   }
   function manage(data, icons) {
     return '<div class="row dim-tools"><p class="field-help">例如，「场合」是维度，「通勤」是值。</p>' +
@@ -193,7 +171,8 @@
     return '<p class="field-help words">编辑时为「' + safe(summary(diff.before)) + '」\n最新版为「' +
       safe(summary(diff.remote)) + '」</p>';
   }
-  W.views = { safe: safe, btn: btn, words: words, kinds: kinds, picker: picker, tools: tools, tile: tile, preview: preview,
+  W.views = { safe: safe, btn: btn, words: words, kinds: kinds, picker: picker, tools: tools, tile: tile,
+    bookmark: bookmark, markButton: markButton, markLabel: markLabel,
     facts: facts, flag: flag, errors: errors,
     add: add, tagState: tagState, detail: detail, pattern: pattern, manage: manage, label: label, diffText: diffText };
 })();

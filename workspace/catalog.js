@@ -60,10 +60,6 @@
       });
     });
   }
-  function mix(data, chosen) {
-    return ['title', 'body'].map(function (kind) { return byId(data.items, chosen[kind]); })
-      .filter(Boolean).map(function (a) { return a.text; }).join('\n\n');
-  }
   function phrase(text) {
     var rest = text.replace(/\{[^{}\r\n\u2028\u2029]+\}/g, '');
     return rest !== text && !/[{}]/.test(rest) && !/\{\s*\}/.test(text);
@@ -73,7 +69,6 @@
       (kind === 'body' || (kind === 'title' && !/[\r\n\u2028\u2029]/.test(text)));
   }
   function media(kind) { return ['image','video','template'].indexOf(kind) >= 0; }
-  function slot(kind) { return kind === 'image' || kind === 'video' ? 'source' : kind; }
   function validMedia(item, ids) {
     var f = item.files, source = f.source, video = /^video\//.test(source.type);
     if (!validText('title',item.name) || (item.kind !== 'template' && item.kind !== (video ? 'video' : 'image'))) return false;
@@ -250,7 +245,7 @@
   }
 
   W.uid = uid;
-  W.catalog = { media: media, slot: slot, initial: initial, copy: copy, same: same, valid: valid, byId: byId, values: values,
-    resolve: resolve, migrate: migrate, candidates: candidates, filtered: filtered, mix: mix,
+  W.catalog = { media: media, initial: initial, copy: copy, same: same, valid: valid, byId: byId, values: values,
+    resolve: resolve, migrate: migrate, candidates: candidates, filtered: filtered,
     phrase: phrase, validText: validText, impact: impact, apply: apply, differences: differences };
 })();

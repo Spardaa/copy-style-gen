@@ -19,8 +19,8 @@ async function withLibrary(p) {
   assert.equal(item.text,mark);
   assert.deepEqual(item.tags,['blue','daily']);
   click('tag','blue');
-  click('choose',item.id);
-  click('copyMix');
+  click('mark',item.id);
+  click('copyMarks');
   await p.later();
   click('detail',item.id);
   click('phrase');
@@ -75,7 +75,9 @@ async function round(populate) {
     assert.deepEqual(p.items(),[]);
     p.tabs[0].click();
   }
-  assert.equal(JSON.stringify(p.storage),before);
+  var expected = JSON.parse(before);
+  if (populate) expected['ssorcon.marks'] = JSON.stringify([{id:p.items()[0].id,at:1700000000000}]);
+  assert.equal(JSON.stringify(p.storage),JSON.stringify(expected));
   assert.deepEqual([feedback,sampled,actual],[[],[],[]]);
   var start = p.requests.length;
   var facts = P.extractProductFacts('','','',''), provided = P.extractProductFacts('棕 49r','39r','蓝 19r','紫');

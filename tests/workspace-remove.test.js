@@ -58,7 +58,7 @@ async function cloud() {
   p.tabs[1].click();
   await until(p, () => p.ids().length === 5);
   assert(p.sync.cloud);
-  for (const id of ['video1','template1','title1','body1']) p.click('choose', id);
+  for (const id of ['video1','template1','title1','body1']) p.click('mark', id);
   p.click('tag','blue');
   p.click('type','video');
   p.open('video1');
@@ -81,7 +81,7 @@ async function cloud() {
   assert.deepEqual(plain(op.itemIds), ['video1']);
   assert.deepEqual(plain(op.fileIds), []);
   assert.deepEqual(p.ids(), ['video1']);
-  assert.match(p.el('bar').innerHTML, /已选 4 项/);
+  assert.match(p.el('bar').innerHTML, /标记 4/);
   p.click('later');
   assert.match(p.el('libraryState').innerHTML, /移除.*待确认.*继续核对/);
   denied = false;
@@ -103,10 +103,10 @@ async function cloud() {
   assert.deepEqual(p.ids(), []);
   assert.match(p.el('browseTools').innerHTML, /data-id="video"[^>]*aria-selected="true"[^>]*aria-label="视频 0 条"/);
   assert.match(p.el('browseTools').innerHTML, /data-id="blue"[^>]*aria-pressed="true"/);
-  assert.match(p.el('bar').innerHTML, /已选 3 项/);
-  p.click('peek');
-  assert.match(p.el('composition').innerHTML, /样本template1[\s\S]*测试title1[\s\S]*测试body1/);
-  assert.doesNotMatch(p.el('composition').innerHTML, /样本video1/);
+  assert.match(p.el('bar').innerHTML, /标记 3/);
+  p.click('openMarks');
+  assert.match(p.el('marks').innerHTML, /样本template1[\s\S]*测试title1[\s\S]*测试body1/);
+  assert.doesNotMatch(p.el('marks').innerHTML, /样本video1/);
   p.click('close');
   assert.equal((await other.read()).state, 'ready');
   assert.deepEqual(plain(other.current()), next);
@@ -138,9 +138,9 @@ async function pair() {
   click('copyItem',title.id); await p.later();
   assert.deepEqual(p.clipboard,[title.text]);
   assert(el('sheet').hidden);
-  click('choose',body.id); click('choose',title.id);
+  click('mark',body.id); click('mark',title.id);
   assert(el('sheet').hidden);
-  assert.match(el('bar').innerHTML, /已选 2 项/);
+  assert.match(el('bar').innerHTML, /标记 2/);
   // 从卡片标签行的非按钮区域委托到原「查看」按钮，关闭时归还焦点。
   const open = el('view-title');
   open.dataset = {do:'detail',id:title.id};
@@ -158,11 +158,13 @@ async function pair() {
   assert.deepEqual(p.items(),[body]);
   assert.deepEqual(p.ids(),[body.id]);
   assert.deepEqual(plain(await p.store.get(2)),previous);
-  assert.deepEqual(plain(p.storage),storage);
+  const records = JSON.parse(storage['ssorcon.marks']);
+  assert.deepEqual(records.map(r => r.id),[body.id,title.id]);
+  assert.deepEqual(plain(p.storage),{...storage,'ssorcon.marks':JSON.stringify([records[0]])});
   assert.equal(p.requests.length,2);
   assert.equal(p.sync.current().version,3);
-  assert.match(el('bar').innerHTML,/已选 1 项/);
-  click('copyMix'); await p.later();
+  assert.match(el('bar').innerHTML,/标记 1/);
+  click('copyMarks'); await p.later();
   assert.equal(p.clipboard.at(-1),body.text);
   assert.equal(p.box.Workspace.catalog.impact(p.sync.current(),'blue').items.length,0);
   assert.equal(p.box.Workspace.catalog.impact(p.sync.current(),'green').items.length,1);
@@ -233,13 +235,13 @@ async function foreground() {
   await other.read();
   await add(other,'t','title');
   p.tabs[1].click(); await p.later();
-  p.click('choose','t');
+  p.click('mark','t');
   p.open('t');
   await other.save(other.begin(other.current(),['t']), {type:'remove',id:'t'});
   visible(); await p.later();
   assert.match(p.el('sheetBody').innerHTML,/另一台设备.*移除/);
-  assert.doesNotMatch(p.el('sheetBody').innerHTML + p.foot(),/copyItem|chooseDetail|saveTags|removeItem/);
-  assert.match(p.el('bar').innerHTML,/已选 0 项/);
+  assert.doesNotMatch(p.el('sheetBody').innerHTML + p.foot(),/copyItem|mark|saveTags|removeItem/);
+  assert.match(p.el('bar').innerHTML,/标记 0/);
   p.click('close');
   assert.equal(p.sync.current().version,2);
 }

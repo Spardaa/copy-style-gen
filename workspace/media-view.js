@@ -5,7 +5,6 @@
   function movie(a) { return a.files.source.type.indexOf('video/') === 0; }
   function playable(a) { return a.files.clip || (a.files.source.size <= M.limit && a.files.source); }
   function art(a, urls, full) {
-    if (a.temporary) return '<img class="art" alt="参考原图" src="' + safe(a.picture) + '">';
     var video = movie(a), meta = video ? a.files.cover : full ? a.files.source : a.files.thumb;
     var src = meta && urls && urls.get(meta);
     var img = src ? '<img class="art" alt="' + safe(a.name) + '" src="' + safe(src) + '"' + (!full ? ' loading="lazy"' : '') + '>' :
@@ -24,19 +23,6 @@
         btn('copyMedia',icons.copy + (video ? '复制封面' : '复制图片'),'act act-solid',a.id,'id="mediaCopy"') : '') +
       btn('download','下载原件','act act-ghost',a.id,'id="mediaDownload"') + '</div><div class="field-help" id="mediaFallback" role="status"></div>' +
       '<h3 class="field card-title">标签</h3>' + V.picker(data,a.tags);
-  }
-  function visual(a, chosen, icons, urls, source) {
-    if (!a) return btn('jump', icons.plus + '选图片、视频或成品模版', 'slot visual-slot', 'all');
-    function tab(k) {
-      var template = k === 'template';
-      if (!chosen[k]) return btn('jump',icons.plus + (template ? '选模版' : '选原片'),'label-action',template ? k : 'image');
-      return btn('showVisual',template ? '成品模版' : source && source.temporary ? '参考原图' : source && movie(source) ? '视频' : '图片','chip pick',k,
-        'aria-pressed="' + (chosen[k] === a.id) + '"');
-    }
-    var key = W.catalog.slot(a.kind);
-    return '<div class="hero-img">' + art(a,urls,true) + '</div><div class="compose-line">' +
-      tab('source') + tab('template') + '<span class="grow"></span>' +
-      btn('drop',icons.x,'icon-btn remove-item',key,'aria-label="移出' + (key === 'source' ? '原片' : '成品模版') + '"') + '</div>';
   }
   var imageNumber = 0;
   function urlSet(sync,thumbs) {
@@ -290,5 +276,5 @@
         (g.pending ? '待核对' + (g.reselect ? btn('reselect','重选原件并核对','label-action',g.operationId) : '') : btn('recover','继续登记','label-action',g.operationId)) + '</section>';
     }).join('') || '<p class="field-help">暂无未登记文件。</p>';
   }
-  W.mediaView = { inventory: inventory, urls: urlSet, art: art, detail: detail, visual: visual, input: input, selected: selected, movie: movie };
+  W.mediaView = { inventory: inventory, urls: urlSet, art: art, detail: detail, playable: playable, input: input, selected: selected, movie: movie };
 })();

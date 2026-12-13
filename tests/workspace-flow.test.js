@@ -131,10 +131,11 @@ async function pairs() {
   click('phrase'); el('pattern').value = '今天{颜色}'; click('savePhrase'); await p.later();
   assert.match(el('sheetBody').innerHTML,/原卡有事实提示.*9573r/);
   click('close');
-  click('choose',id); click('choose',rows[1].id);
-  assert.equal((el('composition').innerHTML.match(/原卡有事实提示/g)||[]).length,3);
+  click('mark',id); click('mark',rows[1].id);
+  click('openMarks');
+  assert.equal(((el('marks').innerHTML+el('sheetFoot').innerHTML).match(/原卡有事实提示/g)||[]).length,3);
   before = p.storage.evolve_lib_v4;
-  click('copyItem',id); await p.later(); click('copyMix'); await p.later();
+  click('copyItem',id); await p.later(); click('copyMarks'); await p.later();
   assert.deepEqual(p.clipboard,['今天{颜色}','今天{颜色}\n\n'+req.body]);
   assert.equal(before,p.storage.evolve_lib_v4);
   var latest = await p.store.get(5);
@@ -475,7 +476,7 @@ async function reference() {
   p.replies.push('{"color":[],"style":["daily"]}');
   await p.tick(600); click('saveItem'); await p.later();
   var title = p.items()[0];
-  click('choose',title.id); click('type','body'); click('tag','lilac');
+  click('mark',title.id); click('type','body'); click('tag','lilac');
   var before = el('browseTools').innerHTML, stored = JSON.stringify(p.storage);
   p.box.URL = {revokeObjectURL:function (url) { released.push(url); }};
   W.media.url = function () { return 'blob:' + ++urlCount; };
@@ -505,9 +506,13 @@ async function reference() {
   assert(!el('browseTools').innerHTML.includes('标签筛选'));
   assert.match(el('listing').innerHTML,/暂时没有相同标签的成品模版.*标题.*暂时没有相同标签的文案/);
   assert.match(el('[data-group="title"] .tile-grid').innerHTML,/命中 日常/);
-  assert.match(el('bar').innerHTML,/已选 1 项.*参考原图/);
+  assert.match(el('browseTools').innerHTML,/blob:2" alt="找参考用的图片"/);
+  assert.match(el('bar').innerHTML,/标记 1/);
+  assert.match(el('[data-group="title"] .tile-grid').innerHTML,/已标记/);
   assert.equal(p.items().length,1);
-  click('choose',title.id);
+  click('mark',title.id);
+  assert.match(el('bar').innerHTML,/标记 0/);
+  click('mark',title.id);
   click('editQuery'); click('undo'); click('runQuery');
   assert(!el('sheet').hidden);
   click('tag','blue'); click('runQuery');
@@ -518,7 +523,10 @@ async function reference() {
   assert(!/data-id="daily"[^>]*aria-pressed="true"/.test(el('draftTags').innerHTML));
   click('tag','daily'); click('runQuery'); click('quitQuery');
   assert.equal(el('browseTools').innerHTML,before);
-  assert.match(el('bar').innerHTML,/已选 1 项.*日常标题/);
+  assert.match(el('bar').innerHTML,/标记 1/);
+  click('openMarks');
+  assert.match(el('marks').innerHTML,/日常标题/);
+  click('close');
   assert.deepEqual(released,['blob:1','blob:2','blob:3']);
   el('apiKey').value = 'fixture';
   click('match');
@@ -539,7 +547,7 @@ async function reference() {
   assert.deepEqual(p.logs,[]);
 }
 (async function () {
-  ['pairs','reference','browse'].forEach(function (file) {
+  ['pairs','reference','marks','browse'].forEach(function (file) {
     assert(!/state\.images|imageElements|localStorage|console\.|EVOLVE/.test(fs.readFileSync('workspace/'+file+'.js','utf8')));
   });
   await pairs(); await failures(); await races(); await registration(); await pendingPair(); await flightClicks(); await reference();

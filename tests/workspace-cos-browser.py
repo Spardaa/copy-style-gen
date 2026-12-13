@@ -9,6 +9,54 @@ MOCK = (ROOT / 'tests/cos-mock.js').read_text().split('function mock()')[1].spli
 MOCK = MOCK.replace("crypto.createHash('md5').update(Buffer.from(b)).digest('hex')","COS.util.md5(String.fromCharCode(...new Uint8Array(b)))")
 
 
+def marks_reload(tab, width):
+    # 重载后重建同一份内存目录，只有标记编号与时间通过浏览器存储恢复。
+    seed = """() => {
+      const d=Workspace.catalog.initial();
+      Object.assign(d,{version:1,parent:0,operation:'sample',operations:{sample:1}});
+      for(let i=0;i<60;i++){
+        const text='临时样本 '+i;
+        d.items.push({id:'item'+i,kind:i%2?'title':'body',text,original:text,tags:[]});
+      }
+      net.objects.set(Workspace.cos.catalog+Workspace.sync.filename(1),new Blob([JSON.stringify(d)]));
+    }"""
+    tab.evaluate(seed)
+    tab.click('[data-go=library]')
+    tab.wait_for_selector('#listing [data-id=item59]')
+    tab.eval_on_selector_all('#listing [data-do=mark]', 'buttons=>buttons.forEach(b=>b.click())')
+    assert tab.evaluate("""JSON.parse(localStorage.getItem('ssorcon.marks')).every((r,i)=>
+      Object.keys(r).sort().join()==='at,id' && typeof r.at==='number' && r.id==='item'+i)""")
+    tab.click('[data-go=studio]')
+    tab.reload()
+    tab.evaluate(seed)
+    tab.click('[data-go=library]')
+    tab.wait_for_selector('#listing [data-id=item59][aria-pressed=true]')
+    assert tab.locator('#listing .tile.selected').count()==60
+    if width==390:
+        tab.evaluate('window.scrollTo(0,document.body.scrollHeight)')
+        y=tab.evaluate('window.scrollY')
+        assert y>0
+        assert tab.eval_on_selector('#listing [data-id=item59][data-do=mark]',
+            "b=>b.getBoundingClientRect().bottom<=document.querySelector('#bar').getBoundingClientRect().top")
+        tab.click('#bar button')
+        tab.locator('#marks [data-do=markDetail]').last.click()
+        tab.click('#sheetClose')
+        assert tab.eval_on_selector('#sheetBody','el=>el.scrollTop>0')
+        tab.click('#sheetFoot [data-do=close]')
+        assert tab.evaluate('window.scrollY')==y
+        tab.click('#bar button')
+        tab.set_viewport_size({'width':820,'height':1180})
+        tab.wait_for_selector('#sheet',state='hidden')
+    assert tab.locator('#marksDock .mark-row').count()==60
+    assert tab.eval_on_selector('#marks .mark-list','el=>el.scrollHeight>el.clientHeight')
+    tab.click('[data-do=clearMarks]')
+    tab.click('[data-do=confirmClear]')
+    assert tab.evaluate("""!localStorage.getItem('ssorcon.marks') &&
+      net.calls.every(c=>['list','get'].includes(c.op))""")
+    assert tab.locator('#listing .tile.selected').count()==0
+    tab.close()
+
+
 def run(browser,w,h):
     context = browser.new_context(viewport={'width':w,'height':h},reduced_motion='reduce')
     unexpected = []
@@ -106,8 +154,8 @@ def run(browser,w,h):
     assert p.evaluate(count_thumbs)==1
     for category in ['title','image','all']:
         p.click('#browseTools [data-do=type][data-id='+category+']')
-    p.click('#listing .tile:first-child [data-do=choose]')
-    p.click('#listing .tile:first-child [data-do=choose]')
+    p.click('#listing .tile:first-child [data-do=mark]')
+    p.click('#listing .tile:first-child [data-do=mark]')
     p.click('#libraryState [data-do=refresh]')
     p.wait_for_function("!document.getElementById('storeBtn').disabled")
     assert p.evaluate(count_thumbs)==1
@@ -130,6 +178,7 @@ def run(browser,w,h):
     assert p.evaluate("!!localStorage.getItem('ssorcon.cos.config')")
     p.click('#cosReconnect')
     p.wait_for_function("!document.getElementById('cosInventory').disabled")
+    marks_reload(page(),w)
     if w==390:
         p.evaluate('''()=>net.objects.set(Workspace.cos.catalog+Workspace.sync.filename(3),new Blob(['broken']))''')
         p.keyboard.press('Escape')

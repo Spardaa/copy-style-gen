@@ -174,6 +174,13 @@ def run(browser, width, height, clips):
             tile.locator('[data-do=detail]').click()
             page.click('#sheet [data-do=play]')
             assert page.eval_on_selector('#sheet video',COLORS)
+            page.click('#sheetClose')
+            tile.locator('[data-do=mark]').click()
+            assert page.locator('#marks video').count() == 0
+            assert page.locator('#marks .mark-thumb').count() == index+1
+            page.locator('#marks [data-do=markDetail]').last.click()
+            assert page.locator('#sheet video').count() == 1
+            assert page.eval_on_selector('#sheet video',COLORS)
             phase = 'close'
             page.click('#sheetClose')
         page.click('[data-do=inventory]')
@@ -452,12 +459,12 @@ def reference_rounds(page, width):
     first = page.locator('#listing .tile').first
     first.locator('[data-do=copyItem]').click()
     assert page.is_hidden('#sheet') and page.evaluate('window.copiedTitle') == saved[0]
-    first.locator('[data-do=choose]').click()
-    assert page.is_hidden('#sheet') and '已选 1 项' in page.text_content('#bar')
+    first.locator('[data-do=mark]').click()
+    assert page.is_hidden('#sheet') and '标记 1' in page.text_content('#bar')
     first.locator('.tile-meta').click()
     assert page.inner_text('#sheetTitle') == '标题详情'
     fits(page)
-    for action in ('removeItem','saveTags','chooseDetail'):
+    for action in ('removeItem','saveTags','mark'):
         hit(page, '#sheetFoot [data-do=' + action + ']')
     page.once('dialog', lambda dialog: dialog.dismiss())
     page.click('[data-do=removeItem]')
@@ -466,7 +473,7 @@ def reference_rounds(page, width):
     page.click('[data-do=removeItem]')
     page.wait_for_selector('#sheet',state='hidden')
     assert page.locator('#listing .excerpt').all_text_contents() == saved[1:]
-    assert page.inner_text('#total') == '4 条' and '已选 0 项' in page.text_content('#bar')
+    assert page.inner_text('#total') == '4 条' and '标记 0' in page.text_content('#bar')
     print(width,'首次查询、同分交错排序、取消及增选后换图通过',flush=True)
 
 
@@ -509,11 +516,11 @@ def flow(page, width):
     page.wait_for_selector('#sheet', state='hidden')
     if width == 390:
         assert page.inner_text('#barNote') == '本页暂存' and page.is_hidden('#notice')
-        hit(page,'#listing [data-do=choose]')
-        notice_clear(page,'#barNote','#listing [data-do=choose]')
-    click('#listing [data-do=choose]')
+        hit(page,'#listing [data-do=mark]')
+        notice_clear(page,'#barNote','#listing [data-do=mark]')
+    click('#listing [data-do=mark]')
     if width == 390:
-        assert '已选 1 项' in page.inner_text('#bar')
+        assert '标记 1' in page.inner_text('#bar')
         click('#listing [data-do=detail]')
         click('#sheet [data-do=copyItem]')
         notice_clear(page,'#sheetNote','#sheet .drawer-head, #sheetTitle, #sheetClose')
@@ -566,14 +573,63 @@ def flow(page, width):
     click('[data-group=template] .tile-title')
     assert page.inner_text('#sheetTitle') == '成品模版详情'
     page.keyboard.press('Escape')
-    click('[data-group=template] [data-do=choose]')
+    click('[data-group=template] [data-do=mark]')
+    assert page.locator('#browseTools .match-box img').get_attribute('alt') == '找参考用的图片'
+    assert page.locator('#browseTools .match-box img').evaluate('el=>el.naturalWidth>0')
+    click('[data-do=viewQuery]')
+    page.wait_for_function("document.querySelector('#sheet img.query-photo').naturalWidth===1280")
+    assert not page.locator('#sheet [data-do=mark]').count()
+    page.keyboard.press('Escape')
+    assert page.evaluate("document.activeElement.matches('[data-do=viewQuery]')")
+    assert page.locator('.match-group .tile.selected').count() == 2
+    assert page.locator('.match-group .tile.selected [data-do=mark][aria-pressed=true]').count() == 2
     if width == 390:
-        click('[data-do=peek]')
+        scroll = page.evaluate('window.scrollY')
+        click('[data-do=openMarks]')
         hit(page,'#sheetFoot .cta')
-    click('[data-do=showVisual][data-id=source]')
-    assert page.locator('#composition img').get_attribute('alt') == '参考原图'
+        assert page.evaluate("document.querySelector('#sheet .drawer-card').offsetWidth===innerWidth")
+    else:
+        assert page.eval_on_selector('#marksDock', "el=>el.getBoundingClientRect().left>=document.querySelector('.catalog').getBoundingClientRect().right")
+    assert page.locator('#marks .mark-row').count() == 2
+    assert page.locator('#marks img').count() == 1
+    fits(page)
+    click('#marks [data-kind=template] [data-do=markDetail]')
+    assert page.inner_text('#sheetTitle') == '成品模版详情'
+    page.wait_for_function("document.querySelector('#sheet img').naturalWidth>0")
+    toggle = '#sheetFoot [data-do=mark]'
+    assert page.inner_text(toggle) == '取消标记'
+    click(toggle)
+    assert page.inner_text(toggle) == '标记'
+    assert page.locator('.match-group .tile.selected').count() == 1
+    click(toggle)
+    assert page.inner_text(toggle) == '取消标记'
+    assert page.locator('.match-group .tile.selected').count() == 2
+    click('#sheetClose')
+    assert page.evaluate("document.activeElement.matches('#marks [data-do=markDetail]')")
+    click('#marks [data-do=copyItem]')
+    assert page.evaluate("fixture.copied==='仅日常'")
+    click('[data-do=copyMarks]')
+    assert page.evaluate("fixture.copied==='仅日常'")
+    page.evaluate("""() => {
+      fixture.write=navigator.clipboard.writeText;
+      navigator.clipboard.writeText=async()=>{throw Error('denied')};
+      document.execCommand=()=>false;
+    }""")
+    click('[data-do=copyMarks]')
+    page.wait_for_selector('#manualCopy')
+    assert page.eval_on_selector('#manualCopy',"""el=>el.readOnly && el.value==='仅日常' &&
+      document.activeElement===el && !el.selectionStart && el.selectionEnd===el.value.length""")
+    page.evaluate("() => {navigator.clipboard.writeText=fixture.write; delete document.execCommand}")
+    if width >= 780:
+        click('#sheetClose')
+    click('[data-do=clearMarks]')
+    hit(page,'[data-do=cancelClear]')
+    click('[data-do=cancelClear]')
+    assert page.locator('#marks .mark-row').count() == 2
     if width == 390:
         click('#sheetFoot .cta')
+        assert page.evaluate('window.scrollY') == scroll
+        assert page.evaluate("document.activeElement.matches('[data-do=openMarks]')")
     click('#findBtn')
     page.evaluate("document.getElementById('apiKey').value=''")
     page.set_input_files('#queryFile',fixture)
@@ -586,7 +642,17 @@ def flow(page, width):
     click('[data-do=quitQuery]')
     assert page.locator('#listing .tile').count() == 0
     assert page.inner_html('#browseTools') == filters
-    assert '仅日常' in page.text_content('#composition')
+    if width == 390:
+        click('[data-do=openMarks]')
+    assert '仅日常' in page.text_content('#marks')
+    assert '双项' in page.text_content('#marks')
+    click('#marks [data-kind=template] [data-do=unmark]')
+    assert page.locator('#marks .mark-row').count() == 1
+    click('[data-do=clearMarks]')
+    click('[data-do=confirmClear]')
+    assert page.is_visible('#marks .mark-empty')
+    if width == 390:
+        click('#sheetClose')
     assert page.inner_text('#total') == '3 条'
     click('[data-go=studio]')
     page.evaluate("document.getElementById('apiKey').value='fixture'")

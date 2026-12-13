@@ -167,12 +167,16 @@ async function categories(page) {
   assert.deepEqual(ids(),[pink,blue]);
   click('type','body');
   assert.deepEqual(ids(),[body]);
-  click('choose',body);
-  assert.match(el('bar').innerHTML,/已选 1 项/);
-  assert(el('composition').innerHTML.includes('多行\n正文'));
-  click('choose',body);
-  assert.match(el('bar').innerHTML,/已选 0 项/);
-  assert.doesNotMatch(el('composition').innerHTML,/多行|data-do="copyMix"/);
+  click('mark',body);
+  assert.match(el('bar').innerHTML,/标记 1/);
+  click('openMarks');
+  assert(el('marks').innerHTML.includes('多行\n正文'));
+  click('close');
+  click('mark',body);
+  assert.match(el('bar').innerHTML,/标记 0/);
+  click('openMarks');
+  assert.doesNotMatch(el('marks').innerHTML+el('sheetFoot').innerHTML,/多行|data-do="copyMarks"/);
+  click('close');
   assert.deepEqual(ids(),[body]);
 
   // 抽屉打开期间，另一端把蓝合并到绿。应用时草稿里的旧编号也要迁移、去重。
@@ -229,7 +233,7 @@ async function batches(page) {
   assert.deepEqual(ids(),all);
 }
 
-async function preview(page) {
+async function markedPhoto(page) {
   var p = page(), c = p.otherClient(), reads = [], released = [], el = p.el;
   await c.read();
   var source = new Blob(['source'],{type:'image/png'}), thumb = new Blob(['thumb'],{type:'image/jpeg'});
@@ -239,21 +243,26 @@ async function preview(page) {
   p.box.Workspace.media.url = function (b) { return b === source ? 'blob:full' : 'blob:thumb'; };
   p.box.URL = {revokeObjectURL:function (url) { released.push(url); }};
   await enter(p);
-  p.click('choose',id);
-  assert.match(el('bar').innerHTML,/blob:thumb.*已选 1 项/);
+  p.click('mark',id);
+  assert.match(el('bar').innerHTML,/标记 1/);
   assert(!reads.includes('source'),'底栏只读小图');
-  assert(!el('composition').innerHTML.includes('blob:full'));
-  p.click('peek');
-  assert.equal(el('composition').parentNode,el('sheetBody'));
-  assert.match(el('composition').innerHTML,/blob:full/);
+  assert(!el('marks').innerHTML.includes('blob:full'));
+  p.click('openMarks');
+  assert.equal(el('marks').parentNode,el('sheetBody'));
+  assert.match(el('marks').innerHTML,/blob:thumb/);
+  assert(!reads.includes('source'),'面板只读小图');
+  p.click('markDetail',id);
+  assert.match(el('sheetBody').innerHTML,/blob:full/);
   assert.equal(reads.filter(function (r) { return r === 'source'; }).length,1);
   p.click('close');
-  assert.equal(el('composition').parentNode,el('previewDock'));
+  assert.equal(el('marks').parentNode,el('sheetBody'));
+  p.click('close');
+  assert.equal(el('marks').parentNode,el('marksDock'));
   assert(released.includes('blob:full'));
   assert.equal(reads.filter(function (r) { return r === 'source'; }).length,1);
-  assert.match(el('bar').innerHTML,/blob:thumb.*已选 1 项/);
-  p.click('choose',id);
-  assert.match(el('bar').innerHTML,/已选 0 项/);
+  assert.match(el('bar').innerHTML,/标记 1/);
+  p.click('mark',id);
+  assert.match(el('bar').innerHTML,/标记 0/);
 }
 
 module.exports = async function (page) {
@@ -263,5 +272,5 @@ module.exports = async function (page) {
   await order(page);
   await categories(page);
   await batches(page);
-  await preview(page);
+  await markedPhoto(page);
 };

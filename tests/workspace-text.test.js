@@ -38,14 +38,14 @@ assert.deepStrictEqual(labScripts, scripts.slice(6,8).map(function (s) { return 
 var allNames = scripts.map(function (s) { return s.split('?')[0]; });
 var vendor = 'assets/cos/cos-js-sdk-v5.min.js';
 var cloudFiles = ['cos','cos-files','cos-store','cloud','cloud-history'].map(function (s) { return 'workspace/' + s + '.js'; });
-assert.strictEqual(allNames.length,26);
-assert.deepStrictEqual(allNames.slice(18,24),[vendor].concat(cloudFiles));
-var names = allNames.slice(0,18).concat(allNames.slice(24));
+assert.strictEqual(allNames.length,27);
+assert.deepStrictEqual(allNames.slice(19,25),[vendor].concat(cloudFiles));
+var names = allNames.slice(0,19).concat(allNames.slice(25));
 assert.deepStrictEqual(names.filter(function (s) { return !s.startsWith('workspace/'); }),
   ['styles/common.js','styles/vivid.js','styles/daily.js','evolve.js','prompt.js','auth.js','app.js']);
 assert.strictEqual(names[5], 'auth.js');
-assert.strictEqual(names.length, 20);
-assert.deepStrictEqual(names.slice(6, -1), ['catalog','media','files','sync','tagging','views','media-view','editor','submission','reference','pairs','browse','ui']
+assert.strictEqual(names.length, 21);
+assert.deepStrictEqual(names.slice(6, -1), ['catalog','media','files','sync','tagging','views','media-view','editor','submission','reference','pairs','marks','browse','ui']
   .map(function (key) { return 'workspace/' + key + '.js'; }));
 assert.ok(names.indexOf('workspace/editor.js') > names.indexOf('workspace/views.js'));
 assert.ok(names.indexOf('workspace/editor.js') < names.indexOf('workspace/ui.js'));
@@ -73,7 +73,11 @@ function row(kind, text, tags) { return { id: W.uid(), kind: kind, tags: tags, t
 function add(data, item) { return C.apply(data, { type: 'item', item: item, create: true }); }
 var blue = JSON.stringify({ color: ['blue','blue','unknown','daily','brand'], style: ['daily','blue','self'] });
 async function text() {
-  var data = C.initial(), chosen = {};
+  var data = C.initial(), ids = [], marks = W.marks.store();
+  function markedText(snapshot) {
+    marks.reconcile(snapshot);
+    return W.marks.text(marks.rows());
+  }
   assert.strictEqual(data.items.length, 0);
   assert.ok(!C.validText('title', '  ') && !C.validText('title', '一\n二'));
   assert.ok(!C.validText('body', ' \n '));
@@ -93,7 +97,9 @@ async function text() {
     assert.deepStrictEqual(plain(d.selected()), ['blue','daily']);
     var item = row(kind, d.text, d.selected());
     data = add(data, item);
-    chosen[kind] = item.id;
+    ids.push(item.id);
+    marks.reconcile(data);
+    marks.toggle(item.id);
     assert.strictEqual(C.byId(data.items, item.id).text, value);
     assert.strictEqual((V.picker(data, item.tags).match(/aria-pressed="true"/g) || []).length, 2);
     d.toggle('blue');
@@ -105,8 +111,8 @@ async function text() {
     assert.deepStrictEqual(plain(d.selected()), ['self']);
     d.close();
   }
-  assert.strictEqual(C.mix(data, chosen), '  测试蓝  \n\n正文\n\n换行');
-  assert.strictEqual(C.mix(data, { body: chosen.body }), '正文\n\n换行');
+  assert.strictEqual(markedText(data), '  测试蓝  \n\n正文\n\n换行');
+  assert.strictEqual(W.marks.text(marks.rows().slice(1)), '正文\n\n换行');
   assert.strictEqual(C.filtered(data, ['blue','daily']).length, 2);
   data = add(data, row('body','又一条',['lilac','daily']));
   data = add(data, row('title','另一条',['blue','vivid']));
@@ -117,15 +123,15 @@ async function text() {
   ['{}','{　}','{{颜色}}','{颜色{妆}}','{颜\n色}','{a} {','{颜\r色}','无空位'].forEach(function (x) {
     assert.ok(!C.phrase(x));
   });
-  var title = C.copy(C.byId(data.items, chosen.title));
+  var title = C.copy(C.byId(data.items, ids[0]));
   title.text = '今天试试{颜色}';
   var saved = C.apply(data, { type: 'item', item: title });
-  assert.notStrictEqual(C.mix(data, chosen), C.mix(saved, chosen));
-  assert.strictEqual(C.mix(saved, chosen), '今天试试{颜色}\n\n正文\n\n换行');
+  assert.notStrictEqual(markedText(data), markedText(saved));
+  assert.strictEqual(markedText(saved), '今天试试{颜色}\n\n正文\n\n换行');
   saved = C.apply(saved, { type: 'dim', id: 'color', name: '色调' });
   assert.strictEqual(C.byId(saved.items, title.id).text, '今天试试{颜色}');
   title.text = title.original;
-  assert.strictEqual(C.mix(C.apply(saved, { type: 'item', item: title }), chosen), C.mix(data, chosen));
+  assert.strictEqual(markedText(C.apply(saved, { type: 'item', item: title })), markedText(data));
   assert.throws(function () { C.apply(saved, { type: 'dim', id: 'color', name: '风格' }); }, /duplicate/);
   assert.throws(function () { C.apply(saved, { type: 'tag', id: W.uid(), dim: 'color', create: true, name: ' 蓝色 ' }); }, /duplicate/);
   assert.throws(function () { C.apply(saved, { type: 'tag', id: 'blue', target: 'self' }); });
@@ -148,7 +154,7 @@ async function text() {
   assert.strictEqual(C.filtered(merged, [y]).length, 4);
   merged = C.apply(merged, { type: 'tag', id: 'vivid', target: 'daily' });
   assert.strictEqual(merged.styles.vivid, 'daily');
-  assert.strictEqual(C.mix(merged, chosen), C.mix(data, chosen));
+  assert.strictEqual(markedText(merged), markedText(data));
   var renamed = C.apply(data, { type: 'dim', id: 'source', name: '色系' });
   assert.deepStrictEqual(plain(C.candidates(renamed)), plain(C.candidates(data)));
   var moved = C.apply(data, { type: 'dim', id: 'color', target: 'source' });
@@ -335,11 +341,11 @@ async function modules() {
   await new Promise(setImmediate);
   assert.match(el('libraryState').innerHTML, /本页暂存，刷新即清空/);
   assert.match(el('listing').innerHTML, /存入第一条/);
-  var b = el('previewEntry');
-  b.dataset.do = 'peek';
+  var b = el('marksEntry');
+  b.dataset.do = 'openMarks';
   b.closest = function () { return b; };
   el('library').click({ target: b });
-  assert.strictEqual(el('composition').parentNode, el('sheetBody'));
+  assert.strictEqual(el('marks').parentNode, el('sheetBody'));
   assert.strictEqual(el('sheet').style.height, '420px');
   assert.strictEqual(doc.activeElement, el('sheetTitle'));
   buttons[0].click();
@@ -348,7 +354,7 @@ async function modules() {
   el('sheet').keydown({ key: 'Escape', preventDefault: function () { prevented = true; } });
   assert.ok(prevented && el('sheet').hidden);
   assert.strictEqual(doc.activeElement, b);
-  assert.strictEqual(el('composition').parentNode, el('previewDock'));
+  assert.strictEqual(el('marks').parentNode, el('marksDock'));
   buttons[0].click();
   assert.strictEqual(el('studio'), studio);
   assert.ok(!studio.hidden && el('library').hidden);

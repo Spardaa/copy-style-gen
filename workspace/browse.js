@@ -1,14 +1,15 @@
-// 每次挂载独立保留分类、筛选、试搭与临时预览地址。换列表时停止上一轮分批绘制。
+// 每次挂载独立保留分类、筛选、标记与临时预览地址。换列表时停止上一轮分批绘制。
 (function () {
   'use strict';
   var W = window.Workspace, C = W.catalog, V = W.views, btn = V.btn;
   function $(id) { return document.getElementById(id); }
   W.createBrowse = function (sync, icons, ui) {
-    var library = $('library'), body = $('sheetBody'), foot = $('sheetFoot');
-    var show = ui.show, close = ui.close, focus = ui.focus, refocus = ui.refocus, toggle = ui.toggle, copy = ui.copy;
-    var data, tab = 'all', filters = [], filterDraft, chosen = {}, active = 'source';
+    var body = $('sheetBody');
+    var show = ui.show, close = ui.close, focus = ui.focus, refocus = ui.refocus, toggle = ui.toggle;
+    var data, tab = 'all', filters = [], filterDraft, marked = ui.marks.marked;
     var query, previous, reference = W.reference, renderTimer;
-    var listUrls = W.mediaView.urls(sync), mixUrls = W.mediaView.urls(sync,listUrls);
+    var listUrls = W.mediaView.urls(sync), markUrls = W.mediaView.urls(sync,listUrls);
+    var marks = W.marks.create(ui, icons, markUrls);
 
     function reconcile(next) {
       data = next;
@@ -16,9 +17,7 @@
       if (query) {
         ['tags','manual','automatic','touched'].forEach(function (k) { query[k] = C.migrate(data,query[k]); });
       }
-      Object.keys(chosen).forEach(function (k) {
-        if ((!query || chosen[k] !== query.id) && !C.byId(data.items, chosen[k])) delete chosen[k];
-      });
+      marks.reconcile(data);
     }
     function reset() { tab = 'all'; filters = []; }
     function applyFilter() {
@@ -33,7 +32,7 @@
       $('total').textContent = data.items.length + ' 条';
       $('findBtn').innerHTML = icons.picture + (query ? '换张图' : '以图找参考');
       if (query) {
-        return reference.render(data, query, chosen, icons, listUrls, function (next) {
+        return reference.render(data, query, marked, icons, listUrls, function (next) {
           renderTimer = setTimeout(next,16);
         });
       }
@@ -52,7 +51,7 @@
       list.innerHTML = '<div class="tile-grid"></div>';
       function batch() {
         var group = rows.slice(at, at + 48);
-        list.firstChild.insertAdjacentHTML('beforeend', group.map(function (a) { return V.tile(data, a, chosen, icons, listUrls); }).join(''));
+        list.firstChild.insertAdjacentHTML('beforeend', group.map(function (a) { return V.tile(data, a, marked, icons, listUrls); }).join(''));
         if (reveal && C.byId(group,reveal)) {
           var first = list.querySelector('[data-do="detail"][data-id="' + reveal + '"]');
           if (first && first.scrollIntoView) { first.scrollIntoView({block:'nearest'}); focus(first); }
@@ -62,50 +61,12 @@
       }
       batch();
     }
-    function drawMix(onlyVisual) {
-      var mode = ui.mode();
-      if (mode === 'peek' && $('manualCopy')) {
-        ui.invalidateCopy();
-        $('manualCopy').hidden = true;
-        body.querySelector('label[for="manualCopy"]').hidden = true;
-      }
-      mixUrls.clear();
-      if (!chosen[active]) active = chosen.source ? 'source' : 'template';
-      var hidden = (window.innerWidth < 780 && mode !== 'peek') || library.hidden;
-      var view = V.preview(data, chosen, icons, hidden ? {
-        image:mixUrls.image && function (meta,attrs) {
-          return meta.role === 'source' ? '' : mixUrls.image(meta,attrs);
-        },
-        get: function (meta) { return meta && meta.role !== 'source' ? mixUrls.get(meta) : ''; }
-      } : mixUrls, active, query);
-      if (onlyVisual && $('mixVisual')) $('mixVisual').innerHTML = view.frame;
-      else $('composition').innerHTML = view.content;
-      $('bar').innerHTML = view.bar;
-      if (mode === 'peek') foot.innerHTML = view.foot;
-      Array.prototype.forEach.call($('listing').querySelectorAll('[data-do="choose"]'), function (b) {
-        var picked = Object.keys(chosen).some(function (k) { return chosen[k] === b.dataset.id; });
-        if (picked === (b.getAttribute('aria-pressed') === 'true')) return;
-        b.setAttribute('aria-pressed', String(picked));
-        var a = C.byId(data.items, b.dataset.id);
-        b.setAttribute('aria-label', (picked ? '移出组合' : '加入组合') + ' ' + (a.name || a.text));
-        b.innerHTML = picked ? '已加入' : icons.plus + '加入';
-        b.closest('.tile').classList.toggle('selected', picked);
-      });
-    }
-    function choose(a) {
-      var key = C.slot(a.kind);
-      if (chosen[key] === a.id) delete chosen[key];
-      else { chosen[key] = a.id; if (a.files) active = key; }
-      drawMix();
-    }
     function search(next) {
       close();
-      if (!query) previous = { chosen: chosen, active: active, tab: tab, filters: filters,
+      if (!query) previous = { tab: tab, filters: filters,
         scroll: (document.scrollingElement || document.documentElement).scrollTop };
       if (query !== next) reference.release(query);
       query = next;
-      chosen = { source: query.id };
-      active = 'source';
       reset();
       ui.paint();
       (document.scrollingElement || document.documentElement).scrollTop = 0;
@@ -113,8 +74,6 @@
     function quitQuery() {
       reference.release(query);
       query = null;
-      chosen = previous.chosen;
-      active = previous.active;
       tab = previous.tab;
       filters = previous.filters;
       ui.paint();
@@ -126,6 +85,11 @@
       var mode = ui.mode();
       switch (act) {
         case 'quitQuery': quitQuery(); break;
+        case 'viewQuery':
+          focus(b);
+          show('viewQuery','参考图','<img class="query-photo" alt="找参考用的图片" src="' +
+            V.safe(query.picture) + '">',btn('close','返回匹配结果','cta'));
+          break;
         case 'type': tab = id; drawList(); refocus(b); break;
         case 'reset': reset(); drawList(); break;
         case 'filter':
@@ -145,45 +109,22 @@
             b.setAttribute('aria-pressed', String(filterDraft.indexOf(id) >= 0));
           }
           break;
-        case 'choose': choose(a); break;
-        case 'showVisual':
-          if (id !== active) {
-            active = id;
-            drawMix(true);
-            refocus(b);
-          }
-          break;
-        case 'peek': show('peek', '组合预览', ''); body.appendChild($('composition')); drawMix(); break;
-        case 'drop': delete chosen[id]; drawMix(); break;
-        case 'clearMix': chosen = {}; drawMix(); break;
-        case 'copyMix': copy(C.mix(data, chosen),V.flag(C.byId(data.items,chosen.title)) || V.flag(C.byId(data.items,chosen.body))); break;
-        case 'jump':
-          if (mode) close();
-          if (query) {
-            if (id === 'image' || id === 'all') { chosen.source = query.id; active = 'source'; drawMix(); break; }
-            var target = $('listing').querySelector('[data-group="' + id + '"]') || $('browseTools');
-            if (target.scrollIntoView) target.scrollIntoView();
-            break;
-          }
-          tab = id; filters = []; drawList();
-          if ($('browseTools').scrollIntoView) $('browseTools').scrollIntoView();
-          break;
+        default: marks.handle(act, id, a, b);
       }
     }
     return {
-      reconcile: reconcile, drawList: drawList, drawMix: drawMix, handle: handle, choose: choose,
+      reconcile: reconcile, drawList: drawList, marks: marks, handle: handle,
       search: search, quitQuery: quitQuery, query: function () { return query; },
-      chosen: function (a) { return chosen[C.slot(a.kind)] === a.id; },
       addKind: function () { return tab === 'all' ? 'image' : tab; },
       reset: reset, applyFilter: applyFilter, clearDraft: function () { filterDraft = null; },
-      hide:function () { clearTimeout(renderTimer); listUrls.clear(); mixUrls.clear(); },
+      hide:function () { clearTimeout(renderTimer); listUrls.clear(); markUrls.clear(); },
       dispose:function () {
         clearTimeout(renderTimer);
         reference.release(query);
-        mixUrls.clear();
+        markUrls.clear();
         listUrls.clear();
       },
-      thumbnails:listUrls, urls: mixUrls
+      thumbnails:listUrls
     };
   };
 })();

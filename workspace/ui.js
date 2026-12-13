@@ -41,7 +41,7 @@
     var browseUI = {
       show: show, close: close, focus: focus, refocus: refocus, toggle: toggle, copy: copy, paint: paint,
       trial:function () { return cloud && !sync.cloud; }, ready: function () { return ready; }, mode: function () { return mode; },
-      invalidateCopy: function () { copyTicket++; }
+      marks: W.marks.store(api.marks), invalidateCopy: function () { copyTicket++; }
     };
     var browse = W.createBrowse(sync,icons,browseUI);
     detailUrls = W.mediaView.urls(sync,browse.thumbnails);
@@ -80,7 +80,7 @@
       browse.dispose();
       detailUrls.clear();
       cards = cards.filter(function (c) { return c.reset(next.scope); });
-      ['listing','browseTools','composition','bar','total','libraryState'].forEach(function (id) { $(id).innerHTML = ''; });
+      ['listing','browseTools','marks','bar','total','libraryState'].forEach(function (id) { $(id).innerHTML = ''; });
       data = updated = null;
       ready = false;
       sync = flow.sync = client(next);
@@ -133,9 +133,8 @@
         if (name !== 'pair') trigger = document.activeElement;
         overflow = document.body.style.overflow;
       }
-      browse.urls.pause();
-      if (mode === 'peek') $('previewDock').appendChild($('composition'));
-      mode = name;
+      if (mode === 'marks') browse.marks.dock(name === 'detail');
+      sheet.dataset.mode = mode = name;
       clearNote();
       $('sheetTitle').textContent = title;
       body.innerHTML = html;
@@ -150,16 +149,16 @@
     function close() {
       copyTicket++;
       clearNote();
-      browse.urls.pause();
-      var peek = mode === 'peek';
-      if (peek) $('previewDock').appendChild($('composition'));
+      var panel = mode === 'marks';
+      if (panel) browse.marks.dock(false);
       detailUrls.clear();
       if (editor) editor.dispose();
       editor = null;
       browse.clearDraft();
       saves.unlock();
-      mode = '';
-      if (peek) browse.drawMix();
+      if (!replacing && !panel && browse.marks.back()) return;
+      sheet.dataset.mode = mode = '';
+      if (panel) browse.marks.draw();
       sheet.hidden = true;
       sheet.style.top = sheet.style.height = '';
       body.innerHTML = foot.innerHTML = '';
@@ -206,7 +205,7 @@
       if (editor && !saves.busy()) editor.reconcile(mode);
       if (sync.cloud && library.hidden) return;
       browse.drawList();
-      browse.drawMix();
+      browse.marks.draw();
     }
     async function refresh(force) {
       if ((!force && library.hidden) || saves.busy() || (cloud && cloud.waiting())) return;
@@ -245,7 +244,6 @@
       if (browse.query() && page === 'studio') browse.quitQuery();
       copyTicket++;
       clearNote();
-      browse.urls.pause();
       $('studio').hidden = page !== 'studio';
       library.hidden = page !== 'library';
       document.body.setAttribute('data-page', page);
@@ -255,7 +253,7 @@
       if (data && sync.cloud && library.hidden) browse.hide();
       else if (data) {
         if (sync.cloud) browse.drawList();
-        browse.drawMix();
+        browse.marks.draw();
       }
       if (!library.hidden) refresh();
     }
@@ -295,15 +293,17 @@
       if (act === 'detail') {
         if (!item) return note('这一条已在另一台设备上移除');
         for (var i = 0; i < pending.length; i++) {
-          if (pending[i].op.itemIds.indexOf(item.id) >= 0) return resume(pending[i].op.operationId);
+          if (pending[i].op.itemIds.indexOf(item.id) >= 0) {
+            if (mode === 'marks') close();
+            return resume(pending[i].op.operationId);
+          }
         }
       }
       editor = W.createEditor(api, {
         sync: sync, icons: icons, urls: detailUrls, show: show, close: close, submit: saves.submit, note: note, focus: focus,
-        choose: browse.choose, toggle: toggle, fitSheet: fitSheet,
+        marked: browseUI.marks.marked, toggle: toggle, fitSheet: fitSheet,
         data: function () { return data; },
         ready: function () { return ready; },
-        chosen: browse.chosen,
         active: function (session) { return editor === session && !saves.busy(); }
       });
       if (act === 'add') editor.add(browse.addKind());
@@ -389,7 +389,7 @@
       if (!b || b.disabled || !$('settingsModal').hidden || (mode && !sheet.contains(b))) return;
       var act = b.dataset.do, id = b.dataset.id, a = data && C.byId(data.items, id);
       if (saves.busy()) return saves.action(act);
-      if (!mode && ['add','detail','filter','manage','peek','copyItem','copyMix','resume','match','editQuery'].indexOf(act) >= 0) focus(b);
+      if (!mode && ['add','detail','filter','manage','openMarks','copyItem','copyMarks','resume','match','editQuery'].indexOf(act) >= 0) focus(b);
       if (act === 'close') return close();
       if (act === 'retryRead') return refresh(true);
       if (act === 'cloud' && cloud) return api.cloud.open(b);
@@ -397,7 +397,16 @@
       if (act === 'reselect') return reselect(id);
       if (act === 'recover') return missing(id);
       if (act === 'copyItem') return copy(a.text,V.flag(a));
-      if (act === 'play') return (editor ? detailUrls : browse.urls).play(a,b,note);
+      if (act === 'play') return detailUrls.play(a,b,note);
+      if (act === 'mark') return browse.marks.handle(act,id,a,b);
+      if (act === 'markDetail') {
+        focus(b);
+        openEditor('detail', a);
+        if (mode === 'detail' && !saves.busy() && a.files && W.mediaView.movie(a) && W.mediaView.playable(a)) {
+          detailUrls.play(a,body.querySelector('[data-do="play"]'),note);
+        }
+        return;
+      }
       if (act === 'download' || act === 'saveImage') return detailUrls.download(a,act === 'saveImage' && W.mediaView.movie(a),note,b);
       if (act === 'copyMedia') return detailUrls.copy(a,note);
       if (editor) return editor.handle(act, id, b);
@@ -456,9 +465,10 @@
     window.addEventListener('resize', function () {
       if (narrow !== (window.innerWidth < 780)) {
         narrow = !narrow;
-        if (data && mode !== 'peek') browse.drawMix();
+        clearNote();
+        if (data && mode !== 'marks') browse.marks.draw();
       }
-      if (window.innerWidth >= 780 && (mode === 'peek' || mode === 'filter')) {
+      if (window.innerWidth >= 780 && (mode === 'marks' || mode === 'filter')) {
         if (mode === 'filter') browse.applyFilter();
         close();
       }
@@ -469,7 +479,6 @@
     }
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) {
-        browse.urls.pause();
         detailUrls.pause();
         saves.pause();
       } else refresh(sync.cloud && !!data && $('appWrap').style.display !== 'none');

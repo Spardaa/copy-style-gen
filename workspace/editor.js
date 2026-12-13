@@ -197,7 +197,7 @@
       ui.urls.clear();
       ui.show('detail', V.kinds[item.kind] + '详情', V.detail(op.base, item, icons, ui.urls),
         btn('removeItem', '移除') + btn('saveTags', '保存标签') +
-        btn('chooseDetail', ui.chosen(item) ? '移出组合' : '加入组合', 'cta'));
+        V.markButton(item, !!ui.marked[item.id], true));
       if (item.files) ui.urls.prepare(item);
     }
     function removeItem() {
@@ -208,14 +208,12 @@
         ui.submit(op, { type: 'remove', id: item.id });
       }
     }
-    function saveDetail(text, chooseAfter, pattern) {
+    function saveDetail(text, pattern) {
       var change = C.copy(item);
       change.text = text;
-      if (chooseAfter && C.same(change, C.byId(op.base.items, item.id))) { ui.close(); ui.choose(change); return; }
       ui.submit(op, { type: 'item', item: change }, function () {
         if (showIfRemoved()) return;
-        if (chooseAfter) ui.choose(change);
-        if (!chooseAfter && (text !== item.text || pattern)) detail(C.byId(ui.data().items, item.id));
+        if (text !== item.text || pattern) detail(C.byId(ui.data().items, item.id));
         else ui.close();
       });
     }
@@ -241,7 +239,7 @@
       var text = $('pattern').value;
       if (!C.phrase(text)) return ui.note('请插入完整的空位，例如 {颜色}');
       if (!C.validText(item.kind, text)) return ui.note('标题请保持一行');
-      saveDetail(text, false, true);
+      saveDetail(text, true);
     }
 
     function manage(created) {
@@ -359,7 +357,6 @@
         case 'saveItem': saveItem(); break;
         case 'backDetail': detail(); break;
         case 'removeItem': removeItem(); break;
-        case 'chooseDetail': saveDetail(item.text, true); break;
         case 'saveTags': saveDetail(item.text); break;
         case 'restoreText': saveDetail(item.original); break;
         case 'phrase': phrase(); break;

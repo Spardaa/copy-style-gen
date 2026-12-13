@@ -476,7 +476,7 @@ async function failures() {
   status(await c.retry(t.op),'saved');
   assert.equal(c.current().version,1);
 }
-async function composition() {
+async function markedMedia() {
   var c = S.client(S.memory()), urls = [], resolver = { get:function (m) { if (m) urls.push(m.role); return m && m.id; } };
   await c.read();
   var video = asset(true,30 * MB + 1);
@@ -484,34 +484,36 @@ async function composition() {
   var t = next(c,video,'template'), image = next(c,asset());
   status(await c.save(t.op,t.edit),'saved');
   status(await c.save(image.op,image.edit),'saved');
-  var data = c.current(), chosen = { source:image.op.itemIds[0],template:t.op.itemIds[0] };
+  var data = c.current(), ids = { source:image.op.itemIds[0],template:t.op.itemIds[0] };
   ['title','body'].forEach(function (kind) {
     var text = kind === 'title' ? '标题' : '第一行\n第二行';
-    chosen[kind] = W.uid();
-    data = C.apply(data,{type:'item',create:true,item:{ id:chosen[kind],kind:kind,tags:[],text:text,original:text }});
+    ids[kind] = W.uid();
+    data = C.apply(data,{type:'item',create:true,item:{ id:ids[kind],kind:kind,tags:[],text:text,original:text }});
   });
-  assert.equal(C.slot('image'),C.slot('video'));
-  assert.notEqual(C.slot('template'),C.slot('image'));
-  var item = C.byId(data.items,chosen.template);
-  var card = V.tile(data,item,chosen,icons,resolver);
+  var marks = W.marks.store();
+  marks.reconcile(data);
+  Object.values(ids).forEach(marks.toggle);
+  var item = C.byId(data.items,ids.template);
+  var card = V.tile(data,item,marks.marked,icons,resolver);
   assert(!card.includes('<video') && !card.includes('<图>'));
   assert.deepEqual(urls,['cover']);
   assert(V.detail(data,item,icons,resolver).includes('复制封面'));
-  var a = V.preview(data,chosen,icons,resolver,'template');
-  assert(a.content.includes('短预览') && a.bar.includes('已选 4 项'));
+  var a = W.marks.panel(marks.rows(),icons,resolver,false);
+  assert(a.content.includes('短预览') && a.content.includes('复制全部文字'));
+  assert.equal((a.content.match(/class="mark-row"/g)||[]).length,4);
   assert(!urls.includes('source') && !urls.includes('clip'));
-  var b = V.preview(data,chosen,icons,resolver,'source');
-  assert(b.content.includes('aria-pressed="true">图片'));
+  var b = W.marks.panel(marks.rows(),icons,resolver,true);
+  assert(b.content.includes('原片') && b.content.includes('成品模版'));
   assert(b.content.includes('第一行\n第二行') && a.content.includes('第一行\n第二行'));
-  assert.equal(C.mix(data,chosen),'标题\n\n第一行\n第二行');
-  assert(V.detail(data,C.byId(data.items,chosen.source),icons,resolver).includes('复制图片'));
+  assert.equal(W.marks.text(marks.rows()),'标题\n\n第一行\n第二行');
+  assert(V.detail(data,C.byId(data.items,ids.source),icons,resolver).includes('复制图片'));
   delete item.files.cover;
   delete item.files.clip;
   var view = V.detail(data,item,icons,resolver);
   assert(!view.includes('复制封面') && !view.includes('data-do="play"') && view.includes('下载原件'));
-  assert(!V.preview(data,{template:item.id},icons,resolver).content.includes('复制文字'));
+  assert(!W.marks.panel([item],icons,resolver,false).content.includes('复制全部文字'));
   var urlSet = W.mediaView.urls(c);
-  await urlSet.copy(C.byId(data.items,chosen.source),function () {});
+  await urlSet.copy(C.byId(data.items,ids.source),function () {});
   assert.match(el('mediaFallback').innerHTML,/保存图片/);
   urlSet.clear();
 }
@@ -525,7 +527,7 @@ var deadline = setTimeout(function () { throw Error('媒体流程未完成'); },
   await registeredElsewhere();
   await pauseAndResume();
   await failures();
-  await composition();
+  await markedMedia();
   await require('./workspace-upload')(box,asset,next,wait,later);
   await require('./workspace-frames')(box,later);
   assert.deepEqual(logs,[]);

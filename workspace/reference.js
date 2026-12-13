@@ -23,7 +23,8 @@
     });
   }
   function tools(data, q) {
-    return '<div class="match-box"><img src="' + V.safe(q.temporary) + '" alt="找参考用的图片">' +
+    return '<div class="match-box">' + btn('viewQuery','<img src="' + V.safe(q.temporary) + '" alt="找参考用的图片">',
+      'query-thumb','','aria-label="放大参考图"') +
       '<div class="grow"><div class="row"><strong>以图找参考</strong>' + btn('editQuery','调整标签','mini-action') +
       '</div><div class="tag-list">' + q.tags.map(function (k) {
         return '<span class="stat">' + V.safe(C.byId(data.values,k).name) + '</span>';
@@ -42,7 +43,7 @@
           '<p class="field-help">暂时没有相同标签的' + name + '</p>') + '</section>';
     }).join('');
   }
-  function render(data, query, chosen, icons, urls, schedule) {
+  function render(data, query, marked, icons, urls, schedule) {
     var result = groups(data,query.tags), at = 0, list = $('listing');
     $('browseTools').innerHTML = tools(data,query);
     list.innerHTML = listing(result);
@@ -52,7 +53,7 @@
         if (at >= g.rows.length) return;
         list.querySelector('[data-group="' + g.kind + '"] .tile-grid').insertAdjacentHTML('beforeend',
           g.rows.slice(at,at+48).map(function (row) {
-            return V.tile(data,row.item,chosen,icons,urls,row.hits);
+            return V.tile(data,row.item,marked,icons,urls,row.hits);
           }).join(''));
         if (at + 48 < g.rows.length) remains = true;
       });
@@ -140,7 +141,7 @@
         if (disposed || job !== pending) return;
         var src;
         try { src = M.url(asset.thumb); } catch (e) { src = asset.small; }
-        picture = { id: '@query', kind: 'image', name: '参考原图', temporary: src, picture: asset.small };
+        picture = { temporary: src, picture: asset.small };
         $('queryState').textContent = '';
         choose();
         draft.photo(asset.small);

@@ -1679,6 +1679,13 @@
       workspace = window.Workspace.mount({
         icons: ICONS, copy: copyText,
         rememberModule: rememberModule,
+        marks: {
+          read: function () { return localStorage.getItem('ssorcon.marks'); },
+          write: function (raw) {
+            if (raw == null) localStorage.removeItem('ssorcon.marks');
+            else localStorage.setItem('ssorcon.marks', raw);
+          }
+        },
         cloud: {
           read: function () { return localStorage.getItem('ssorcon.cos.config'); },
           write: function (raw) {
