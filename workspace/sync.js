@@ -279,7 +279,11 @@
       if (readonly) return state(op, 'readonly', readonly);
       if (!op.base || !C.valid(op.base, op.base.version)) return state(op, 'failed', 'read');
       var diff = C.differences(op.base, d, op.change);
-      if (diff) return state(op, 'conflict', null, diff);
+      if (diff) {
+        // 用户确认重做时，只能以本次展示的版本为起点，后续改动仍要重新比较。
+        op.conflictBase = d;
+        return state(op, 'conflict', null, diff);
+      }
       if (op.clashes >= 2) return state(op, 'paused');
       try { stamp(op, C.apply(d, op.change), d.version); }
       catch (error) { return state(op, 'failed', error === 'duplicate' ? 'duplicate' : 'invalid'); }

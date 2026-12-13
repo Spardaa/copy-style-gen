@@ -1,7 +1,7 @@
 ## 运行与首次配置
 
 - 直接用浏览器打开 `index.html`，或在仓库根目录运行 `python3 -m http.server`，访问终端显示的本地地址。复制逻辑见 `app.js` 的 `copyText()`，优先使用安全上下文中的 Clipboard API，失败后尝试旧式复制。缺少旧式复制接口、调用抛错或返回失败时，函数返回失败。无论结果如何，都会移除含原文的临时输入框。浏览器直连接口需要服务端允许跨域，见 `index.html` 的「模型接口」说明。
-- 首次放行密码门时，`openInitialSetup()` 检测到缺 API Key 会自动打开「设置 → 模型接口」。管理维度和手动录入不需要密钥，首开时点页头「创作积累库」即可关闭设置并切页，也可点「稍后配置」回到默认工坊。未配置时重载仍会提示。`loadSettings()` 默认使用 `DEFAULT_BASE_URL`（`https://api.deepseek.com/v1`）和 `deepseek-chat`，看图模型默认 `deepseek-flash`（DeepSeek 目前只有它支持看图），两个风格的固定卖点默认为空。使用默认接口时只需填 API Key。`bindSettingsInputs()` 自动保存修改。
+- 标签页首次放行密码门时，`openInitialSetup()` 检测到缺 API Key 会自动打开「设置 → 模型接口」。管理维度和手动录入不需要密钥，首开时点页头「创作积累库」即可关闭设置并切页，也可点「稍后配置」回到默认工坊。同一标签页重载后回到上次的模块，不自动再弹设置。`loadSettings()` 默认使用 `DEFAULT_BASE_URL`（`https://api.deepseek.com/v1`）和 `deepseek-chat`，看图模型默认 `deepseek-flash`（DeepSeek 目前只有它支持看图），两个风格的固定卖点默认为空。使用默认接口时只需填 API Key。`bindSettingsInputs()` 自动保存修改。
 - 上传美瞳图是可选的，见「上传美瞳图与看图」。
 - `assets/` 提供正式页面使用的品牌字标和 favicon：粉色标志 `ssorcon-logo.png`（835×550）、蓝色标志 `ssorcon-logo-blue.png`（622×420），各配一个 64px 图标。`原型/` 保存独立的设计稿和本地 PNG 资源。原型 HTML 自带主题切换和示例状态的演示脚本，正式页面的请求、热梗、看图与词库由运行时脚本实现。
 
@@ -48,6 +48,7 @@ GitHub Pages 直接发布 main 根目录。改运行时后，`index.html` 的 26
 - `DEFAULT_BASE_URL` 为 `https://api.deepseek.com/v1`。`buildUrl()` 去掉首尾空白和末尾斜线，空值使用默认地址。已有 `/chat/completions` 后缀时直接使用，以 `/v` 加数字结尾时追加 `/chat/completions`，其余追加 `/v1/chat/completions`。
 - `callLLMCore()` 对模型名用 `/^deepseek-(?:v4-)?(?:flash|pro)$/i` 匹配，命中则带 `thinking: { type: 'disabled' }`。`httpStatusHint()` 为 401／403（Key 或权限）、402（余额）、404（地址或模型）、429（频率或额度）、5xx（服务暂时不可用）补充中文提示。
 - 手录文字和工坊成对打标沿用设置中的模型名。查询图、图片与图版模版用看图模型，未填时回退到工坊默认看图模型。视频、封面与短片不打标。两种请求均为温度 0.2、最多 900 tokens、超时 30 秒。`tagging` 分支禁用搜索，响应错误只给固定类别。无云配置时积累库在页面内存中，刷新清空。独立的 `media-lab/index.html` 只加载目录基础脚本与媒体脚本，禁止联网请求，正式页不引用它。
+- `sessionStorage` 只记录 `ssorcon.module`（`studio` 或 `library`）和 `ssorcon.settingsClosed`（关闭过设置记为 `1`）。放行后记下初始模块，切页时更新。恢复积累库沿用进库查新，已连云端时重新读目录。标签页存储不可读写时仍可使用当前页面，重载后可能无法恢复位置。素材、草稿、组合和预览不会写入这两项。
 - 当前读写的全部 `localStorage` 键如下。
 
   | 键 | 读写入口 |

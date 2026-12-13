@@ -40,6 +40,16 @@
     get: function (k, d) { try { return localStorage.getItem(k) || d; } catch (e) { return d; } },
     set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
   };
+  var moduleKey = 'ssorcon.module', closedKey = 'ssorcon.settingsClosed';
+  function readTab(key) {
+    try { return window.sessionStorage.getItem(key); } catch (e) { return null; }
+  }
+  function rememberTab(key, value) {
+    try { window.sessionStorage.setItem(key, value); } catch (e) {}
+  }
+  function rememberModule(page) {
+    if (page === 'studio' || page === 'library') rememberTab(moduleKey, page);
+  }
 
   var THEME = { vivid: 'y2k', daily: 'luxe' };
   var STYLE_NOTES = {
@@ -397,6 +407,7 @@
   }
 
   function closeSettings() {
+    rememberTab(closedKey, '1');
     drawer.hidden = true;
     if (drawer.style) drawer.style.top = drawer.style.height = '';
     if (workspace && workspace.hideSettings) workspace.hideSettings();
@@ -466,10 +477,11 @@
         entry.tab.focus();
       });
       entry.tab.addEventListener('keydown', function (e) {
-        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        if (['ArrowLeft','ArrowRight','Home','End'].indexOf(e.key) < 0) return;
         e.preventDefault();
         var length = settingsTabs.length;
-        var next = (i + (e.key === 'ArrowRight' ? 1 : length - 1)) % length;
+        var next = e.key === 'Home' ? 0 : e.key === 'End' ? length - 1 :
+          (i + (e.key === 'ArrowRight' ? 1 : length - 1)) % length;
         selectTab(next);
         settingsTabs[next].tab.focus();
       });
@@ -478,18 +490,22 @@
   }
 
   function openInitialSetup() {
-    if ($('apiKey').value.trim()) return;
     var app = $('appWrap');
-    var trigger = $('settingsBtn');
-    if (app.style.display !== 'none') {
-      openSettings(trigger, 0, true);
-      return;
+    function start() {
+      var page = readTab(moduleKey);
+      if (page === 'library' && workspace) return workspace.openLibrary();
+      // 初次进工坊也记下模块，设置尚未关就重载时不会再次自动弹出。
+      rememberModule('studio');
+      if (page !== 'studio' && readTab(closedKey) !== '1' && !$('apiKey').value.trim()) {
+        openSettings($('settingsBtn'), 0, true);
+      }
     }
+    if (app.style.display !== 'none') return start();
     // auth.js 放行时会清除 appWrap 的内联 display。
     var observer = new MutationObserver(function () {
       if (app.style.display === 'none') return;
       observer.disconnect();
-      openSettings(trigger, 0, true);
+      start();
     });
     observer.observe(app, { attributes: true, attributeFilter: ['style'] });
   }
@@ -1659,10 +1675,10 @@
     bindMemes();
     bindScene();
     bindImages();
-    openInitialSetup();
     if (window.Workspace && window.Workspace.mount) {
       workspace = window.Workspace.mount({
         icons: ICONS, copy: copyText,
+        rememberModule: rememberModule,
         cloud: {
           read: function () { return localStorage.getItem('ssorcon.cos.config'); },
           write: function (raw) {
@@ -1689,6 +1705,7 @@
         }
       });
     }
+    openInitialSetup();
   }
   bindAndInit();
 })();

@@ -21,8 +21,8 @@
     var video = movie(a);
     return '<div class="hero-img detail">' + art(a,urls,true) + '</div><h3 class="card-title field">' + safe(a.name) +
       '</h3><div class="pane-actions">' + (!video || a.files.cover ?
-        btn('copyMedia',icons.copy + (video ? '复制封面' : '复制图片'),'act act-solid',a.id) : '') +
-      btn('download','下载原件','act act-ghost',a.id) + '</div><div class="field-help" id="mediaFallback" role="status"></div>' +
+        btn('copyMedia',icons.copy + (video ? '复制封面' : '复制图片'),'act act-solid',a.id,'id="mediaCopy"') : '') +
+      btn('download','下载原件','act act-ghost',a.id,'id="mediaDownload"') + '</div><div class="field-help" id="mediaFallback" role="status"></div>' +
       '<h3 class="field card-title">标签</h3>' + V.picker(data,a.tags);
   }
   function visual(a, chosen, icons, urls, source) {
@@ -41,9 +41,13 @@
   var imageNumber = 0;
   function urlSet(sync,thumbs) {
     var urls = {}, player, copyNumber = 0, generation = 0, fetching = {};
-    var requests = {};
+    var requests = {}, loaded = {}, prepared;
     function shared(meta) {
       return thumbs && sync.fetchBlob && (meta.role === 'thumb' || meta.role === 'cover');
+    }
+    function ready(meta) {
+      if (shared(meta)) return thumbs.ready(meta);
+      return sync.fetchBlob ? loaded[meta.id] : sync.blob(meta);
     }
     function obtain(meta) {
       if (shared(meta)) return thumbs.obtain(meta);
@@ -55,6 +59,7 @@
         fetching[meta.id] = sync.fetchBlob(meta,controller && controller.signal).then(function (blob) {
           if (generation === current) delete requests[meta.id];
           if (generation !== current) throw 'cancelled';
+          loaded[meta.id] = blob;
           return blob;
         },function () {
           if (generation === current) { delete requests[meta.id]; delete fetching[meta.id]; }
@@ -89,6 +94,8 @@
       Object.keys(requests).forEach(function (id) { requests[id].abort(); });
       requests = {};
       fetching = {};
+      loaded = {};
+      prepared = null;
       copyNumber++;
       if (player) { M.release(player); player = null; }
       Object.keys(urls).forEach(function (id) { URL.revokeObjectURL(urls[id]); });
@@ -122,37 +129,122 @@
       var promise = player.play();
       if (promise && promise.catch) promise.catch(function () { /* 保留原生播放控件。 */ });
     }
-    function download(a, cover, note) {
-      var meta = cover ? a.files.cover : a.files.source, link = document.createElement('a');
-      var src;
-      try { src = sync.download ? sync.download(meta) : get(meta); } catch (e) {}
-      link.referrerPolicy = 'no-referrer';
-      if (sync.download) { link.target = '_blank'; link.rel = 'noopener noreferrer'; }
-      if (!src) return note('暂时无法下载，请稍后重试');
-      link.href = src;
+    function canCopy() {
+      try {
+        return window.isSecureContext && typeof ClipboardItem === 'function' &&
+          navigator.clipboard && typeof navigator.clipboard.write === 'function' &&
+          (typeof ClipboardItem.supports !== 'function' || ClipboardItem.supports('image/png'));
+      } catch (e) { return false; }
+    }
+    function canShare() {
+      try { return window.isSecureContext && typeof File === 'function' && typeof navigator.share === 'function'; }
+      catch (e) { return false; }
+    }
+    function asPNG(blob) {
+      return blob.type === 'image/png' ? blob : M.png(blob);
+    }
+    // 仅在详情准备图片或封面。复用正在取回的同一份文件，兼容只接受 Blob 的剪贴板。
+    function prepare(a) {
+      var video = movie(a), meta = video ? a.files.cover : a.files.source, current = generation;
+      if (!meta) return;
+      if (!video && sync.fetchBlob && canShare()) {
+        var downloadButton = document.getElementById('mediaDownload');
+        downloadButton.disabled = true;
+        var enable = function () { if (current === generation) downloadButton.disabled = false; };
+        obtain(meta).then(enable,enable);
+      }
+      if (!canCopy()) return;
+      var button = document.getElementById('mediaCopy');
+      button.disabled = true;
+      prepared = { id: meta.id };
+      return obtain(meta).then(function (blob) {
+        if (current === generation) return asPNG(blob);
+      }).then(function (png) {
+        if (current !== generation) return;
+        prepared.blob = png;
+        button.disabled = false;
+      }, function () {
+        if (current === generation) button.disabled = false;
+      });
+    }
+    function saveLink(meta, name, note) {
+      var link;
+      try {
+        var src = sync.download ? sync.download(meta) : get(meta);
+        if (!src) throw 'download';
+        link = document.createElement('a');
+        link.referrerPolicy = 'no-referrer';
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.href = src;
+        link.download = name;
+        document.body.appendChild(link);
+        link.click();
+      } catch (e) { note('暂时无法下载，请稍后重试'); }
+      finally { if (link && link.parentNode) link.parentNode.removeChild(link); }
+    }
+    async function download(a, cover, note, button) {
+      var meta = cover ? a.files.cover : a.files.source, current = generation;
       var suffix = meta.type.split('/')[1].replace('quicktime','mov');
-      link.download = a.name + (cover ? '-封面' : '') + '.' + suffix;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      var name = a.name + (cover ? '-封面' : '') + '.' + suffix;
+      if (!canShare() || (button && button.directDownload)) return saveLink(meta,name,note);
+      try {
+        var blob = ready(meta);
+        if (!blob) {
+          // 不预取视频，也不把大原片整份读入内存。短视频按需取回后由下一次点击发起分享。
+          if (!sync.fetchBlob || !button || !movie(a) || cover || meta.size > M.limit) return saveLink(meta,name,note);
+          button.disabled = true;
+          button.textContent = '正在取回原件…';
+          await obtain(meta);
+          if (current !== generation) return;
+          button.disabled = false;
+          button.textContent = '分享原件';
+          return note('原件已就绪，点「分享原件」选择存储位置');
+        }
+        var data = { files: [new File([blob],name,{ type:meta.type })] };
+        if (typeof navigator.canShare === 'function' && !navigator.canShare(data)) return saveLink(meta,name,note);
+        await navigator.share(data);
+      } catch (e) {
+        if (current !== generation || (e && e.name === 'AbortError')) return;
+        // 分享可能已消耗本次点击授权。保留直接下载入口，便于弹窗被拦时再点。
+        if (button) {
+          button.disabled = false;
+          button.directDownload = true;
+          button.textContent = cover ? '直接下载封面' : '直接下载原件';
+        }
+        saveLink(meta,name,note);
+      }
+    }
+    async function showImage(a, meta, area, number) {
+      var save = btn('saveImage',movie(a) ? '保存封面' : '保存图片','mini-action',a.id);
+      area.textContent = '正在准备大图…';
+      try {
+        var blob = await obtain(meta);
+        if (number !== copyNumber) return;
+        if (!urls[meta.id]) urls[meta.id] = M.url(blob);
+        area.innerHTML = '长按图片可以拷贝或存储' + save +
+          '<img class="press-image" alt="' + (movie(a) ? '视频封面' : '原图') + '" src="' + safe(urls[meta.id]) + '">';
+        if (area.scrollIntoView) area.scrollIntoView({block:'start'});
+      } catch (e) {
+        if (number === copyNumber) area.innerHTML = '图片暂时无法显示，请重试。' + save;
+      }
     }
     async function copy(a, note) {
       var number = ++copyNumber, meta = movie(a) ? a.files.cover : a.files.source;
       if (!meta) return;
-      var area = document.getElementById('mediaFallback'), pending;
+      var area = document.getElementById('mediaFallback');
+      if (!canCopy()) return showImage(a,meta,area,number);
       try {
-        if (!window.isSecureContext || !navigator.clipboard || !navigator.clipboard.write ||
-            typeof ClipboardItem !== 'function') throw 'clipboard';
-        pending = sync.fetchBlob ? obtain(meta).then(M.png) : M.png(sync.blob(meta));
-        pending.catch(function () {});
-        await navigator.clipboard.write([new ClipboardItem({ 'image/png': pending })]);
+        var png = prepared && prepared.id === meta.id ? prepared.blob : ready(meta);
+        if (!png || png.type !== 'image/png') throw 'clipboard';
+        // 调用 write 前不能等待解码、网络或其他异步工作。
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
         if (number === copyNumber) { area.textContent = ''; note('已复制'); }
       } catch (e) {
-        if (number !== copyNumber) return;
-        area.innerHTML = '设备未允许复制，可保存后使用。' + btn('saveImage',movie(a) ? '保存封面' : '保存图片','mini-action',a.id);
+        if (number === copyNumber) return showImage(a,meta,area,number);
       }
     }
-    return { obtain:obtain, get: get, image:sync.fetchBlob && image, clear: clear, play: start, download: download, copy: copy,
+    return { obtain:obtain, ready:ready, prepare:prepare, get: get, image:sync.fetchBlob && image, clear: clear, play: start, download: download, copy: copy,
       pause: function () { if (player) player.pause(); } };
   }
 

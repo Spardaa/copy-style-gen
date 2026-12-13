@@ -705,7 +705,7 @@ textarea.control { resize: vertical; min-height: 72px; }
 .match-group .tile-meta { display:block; overflow-wrap:anywhere }
 .match-empty .row { justify-content:center }
 .tile-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:22px 16px; }
-.tile { position:relative; display:flex; flex-direction:column }
+.tile { position:relative; display:flex; flex-direction:column; cursor:pointer }
 .tile-open { background:none; border:0; cursor:pointer; padding:0; text-align:left; width:100%; border-radius:var(--r-ctrl) }
 .tile-open:hover .visual, .tile-open:focus-visible .visual { box-shadow:0 0 0 2px var(--border-strong); }
 .tile.selected .visual { box-shadow:0 0 0 2px var(--accent) }
@@ -752,6 +752,8 @@ button.play { padding:0; cursor:pointer }
 .slot .icon { width:16px; height:16px }
 .empty .ghost-btn { margin-top:12px }
 .sheet-foot { flex:none; justify-content:flex-end; padding:14px var(--pad-panel) max(22px,env(safe-area-inset-bottom)); border-top:1px solid var(--border); }
+.sheet-foot [data-do="removeItem"] { margin-right:auto; color:var(--danger-fg) }
+#sheetClose .icon { pointer-events:none }
 #sheetBody { overscroll-behavior:contain; overflow-wrap:anywhere; padding-top:14px }
 #sheetBody > :first-child { margin-top:0 }
 #sheetTitle:focus { outline:none }
@@ -772,6 +774,7 @@ button.play { padding:0; cursor:pointer }
 #sheetBody .row .control { margin-top:0 }
 #sheetFoot { max-height:48%; overflow-y:auto }
 #sheetFoot .field-help { width:100%; margin:0 }
+#sheetFoot .remove-diff { width:100%; max-height:20vh; overflow-y:auto; overscroll-behavior:contain }
 #sheetFoot:empty { display:none }
 #notice { position:fixed; z-index:100; bottom:max(28px,env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); width:max-content; max-width:90vw; color:var(--bg); background:var(--fg); border-radius:var(--r-ctrl); padding:10px 18px; font-size:var(--fs-small); text-align:center; pointer-events:none }
 .dim { padding:16px 0; border-bottom:1px solid var(--border); }
@@ -793,6 +796,10 @@ button.play { padding:0; cursor:pointer }
 .asset-file img, .asset-file video { object-fit:contain }
 #fileArea { margin-top:12px }
 #shortVideo .mini-action, #mediaFallback .mini-action { margin-left:0 }
+#mediaFallback .press-image {
+  display:block; width:calc(100% + 2 * var(--pad-panel)); height:auto;
+  margin:8px calc(-1 * var(--pad-panel)) 0; -webkit-touch-callout:default; pointer-events:auto;
+}
 #shortVideo label { display:block }
 #sheetBody .hero-img + .field { margin-top:14px }
 .sheet-text { border-radius:var(--r-ctrl); background:var(--surface-2); padding:18px; margin:14px 0; }
@@ -1140,7 +1147,7 @@ button.play { padding:0; cursor:pointer }
   <section class="drawer-card" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
     <header class="drawer-head">
       <h2 id="sheetTitle" tabindex="-1"></h2>
-      <button class="icon-btn" data-do="close" aria-label="关闭" id="sheetClose"></button>
+      <button type="button" class="icon-btn" data-do="close" aria-label="关闭" id="sheetClose"></button>
     </header>
     <div id="sheetNote" role="status" hidden></div>
     <div class="drawer-body" id="sheetBody"></div>
@@ -1317,31 +1324,31 @@ button.play { padding:0; cursor:pointer }
   </g>
 </svg>
 
-<script src="styles/common.js?v=20261213"></script>
-<script src="styles/vivid.js?v=20261213"></script>
-<script src="styles/daily.js?v=20261213"></script>
-<script src="evolve.js?v=20261213"></script>
-<script src="prompt.js?v=20261213"></script>
-<script src="auth.js?v=20261213"></script>
-<script src="workspace/catalog.js?v=20261213"></script>
-<script src="workspace/media.js?v=20261213"></script>
-<script src="workspace/files.js?v=20261213"></script>
-<script src="workspace/sync.js?v=20261213"></script>
-<script src="workspace/tagging.js?v=20261213"></script>
-<script src="workspace/views.js?v=20261213"></script>
-<script src="workspace/media-view.js?v=20261213"></script>
-<script src="workspace/editor.js?v=20261213"></script>
-<script src="workspace/submission.js?v=20261213"></script>
-<script src="workspace/reference.js?v=20261213"></script>
-<script src="workspace/pairs.js?v=20261213"></script>
-<script src="workspace/browse.js?v=20261213"></script>
-<script src="assets/cos/cos-js-sdk-v5.min.js?v=20261213"></script>
-<script src="workspace/cos.js?v=20261213"></script>
-<script src="workspace/cos-files.js?v=20261213"></script>
-<script src="workspace/cos-store.js?v=20261213"></script>
-<script src="workspace/cloud.js?v=20261213"></script>
-<script src="workspace/cloud-history.js?v=20261213"></script>
-<script src="workspace/ui.js?v=20261213"></script>
-<script src="app.js?v=20261213"></script>
+<script src="styles/common.js?v=20261213-2"></script>
+<script src="styles/vivid.js?v=20261213-2"></script>
+<script src="styles/daily.js?v=20261213-2"></script>
+<script src="evolve.js?v=20261213-2"></script>
+<script src="prompt.js?v=20261213-2"></script>
+<script src="auth.js?v=20261213-2"></script>
+<script src="workspace/catalog.js?v=20261213-2"></script>
+<script src="workspace/media.js?v=20261213-2"></script>
+<script src="workspace/files.js?v=20261213-2"></script>
+<script src="workspace/sync.js?v=20261213-2"></script>
+<script src="workspace/tagging.js?v=20261213-2"></script>
+<script src="workspace/views.js?v=20261213-2"></script>
+<script src="workspace/media-view.js?v=20261213-2"></script>
+<script src="workspace/editor.js?v=20261213-2"></script>
+<script src="workspace/submission.js?v=20261213-2"></script>
+<script src="workspace/reference.js?v=20261213-2"></script>
+<script src="workspace/pairs.js?v=20261213-2"></script>
+<script src="workspace/browse.js?v=20261213-2"></script>
+<script src="assets/cos/cos-js-sdk-v5.min.js?v=20261213-2"></script>
+<script src="workspace/cos.js?v=20261213-2"></script>
+<script src="workspace/cos-files.js?v=20261213-2"></script>
+<script src="workspace/cos-store.js?v=20261213-2"></script>
+<script src="workspace/cloud.js?v=20261213-2"></script>
+<script src="workspace/cloud-history.js?v=20261213-2"></script>
+<script src="workspace/ui.js?v=20261213-2"></script>
+<script src="app.js?v=20261213-2"></script>
 </body>
 </html>

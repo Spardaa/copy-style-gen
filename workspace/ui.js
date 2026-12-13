@@ -203,7 +203,7 @@
     function paint() {
       data = sync.current();
       browse.reconcile(data);
-      if (editor && !saves.busy()) editor.reconcile();
+      if (editor && !saves.busy()) editor.reconcile(mode);
       if (sync.cloud && library.hidden) return;
       browse.drawList();
       browse.drawMix();
@@ -241,6 +241,7 @@
       if (!$('settingsModal').hidden && api.dismissSetup) api.dismissSetup(button);
       if (!$('settingsModal').hidden) return;
       var page = button.dataset.go;
+      if (api.rememberModule) api.rememberModule(page);
       if (browse.query() && page === 'studio') browse.quitQuery();
       copyTicket++;
       clearNote();
@@ -286,12 +287,13 @@
       view: function (ids) {
         browse.reset();
         go(document.querySelector('.modules [data-go="library"]'));
-        browse.drawList(ids[0]);
+        browse.drawList(data && C.byId(data.items, ids[0]) ? ids[0] : ids[1]);
       }
     };
     function openEditor(act, item) {
       if (act !== 'detail' && !ready) return;
       if (act === 'detail') {
+        if (!item) return note('这一条已在另一台设备上移除');
         for (var i = 0; i < pending.length; i++) {
           if (pending[i].op.itemIds.indexOf(item.id) >= 0) return resume(pending[i].op.operationId);
         }
@@ -348,8 +350,9 @@
     }
     // 先离开仅解除抽屉占用。原控件、编辑基线和已提交的内容都跟着原操作暂存在本页。
     function leave(submission) {
+      var removing = submission.op.change && submission.op.change.type === 'remove';
       pending.push({ op: submission.op, done: submission.done, editor: editor, mode: mode,
-        title: $('sheetTitle').textContent, nodes: Array.prototype.slice.call(body.childNodes), scroll: body.scrollTop });
+        title: removing ? '移除条目' : $('sheetTitle').textContent, nodes: Array.prototype.slice.call(body.childNodes), scroll: body.scrollTop });
       if (editor && editor.suspend) {
         var entry = editor.suspend();
         if (library.hidden && entry) trigger = entry;
@@ -379,6 +382,10 @@
     function handle(e) {
       if ($('appWrap').style.display === 'none' || (library.hidden && mode !== 'pair')) return;
       var b = e.target.closest('[data-do]');
+      if (!b && !mode && !e.target.closest('button')) {
+        var tile = e.target.closest('.tile');
+        if (tile) b = tile.querySelector('[data-do="detail"]');
+      }
       if (!b || b.disabled || !$('settingsModal').hidden || (mode && !sheet.contains(b))) return;
       var act = b.dataset.do, id = b.dataset.id, a = data && C.byId(data.items, id);
       if (saves.busy()) return saves.action(act);
@@ -391,7 +398,7 @@
       if (act === 'recover') return missing(id);
       if (act === 'copyItem') return copy(a.text,V.flag(a));
       if (act === 'play') return (editor ? detailUrls : browse.urls).play(a,b,note);
-      if (act === 'download' || act === 'saveImage') return detailUrls.download(a,act === 'saveImage' && W.mediaView.movie(a),note);
+      if (act === 'download' || act === 'saveImage') return detailUrls.download(a,act === 'saveImage' && W.mediaView.movie(a),note,b);
       if (act === 'copyMedia') return detailUrls.copy(a,note);
       if (editor) return editor.handle(act, id, b);
       switch (act) {
@@ -423,7 +430,7 @@
         return;
       }
       if (e.key !== 'Tab') return;
-      var nodes = Array.prototype.filter.call(sheet.querySelectorAll('button,input,textarea,select,video'), function (n) {
+      var nodes = Array.prototype.filter.call(sheet.querySelectorAll('button,input,textarea,select,video,[tabindex="0"]'), function (n) {
         return !n.disabled && n.tabIndex >= 0 && n.getClientRects().length && (!saves.busy() || foot.contains(n) || n === $('sheetClose'));
       });
       var current = nodes.indexOf(document.activeElement);
@@ -432,13 +439,19 @@
         nodes[e.shiftKey ? nodes.length - 1 : 0].focus();
       }
     }
+    var libraryTab;
     each(document.querySelectorAll('.modules [data-go]'), function (b) {
+      if (b.dataset.go === 'library') libraryTab = b;
       b.addEventListener('click', function () { go(b); });
     });
     library.addEventListener('click', handle);
     sheet.addEventListener('click', handle);
     sheet.addEventListener('keydown', keyboard);
     $('appWrap').addEventListener('keydown', keyboard);
+    // 选文件后上传按钮会被预览替换，避免焦点退回 body，导致 Esc 和 Tab 失效。
+    sheet.addEventListener('change', function (e) {
+      if (e.target.type === 'file' && !sheet.contains(document.activeElement)) focus($('sheetClose'));
+    });
     var narrow = window.innerWidth < 780;
     window.addEventListener('resize', function () {
       if (narrow !== (window.innerWidth < 780)) {
@@ -464,7 +477,8 @@
     window.addEventListener('offline',function () {
       saves.pause();
     });
-    return { showCloud:cloud && cloud.show, hideSettings:cloud && cloud.hide, bindCard: function (card,c,style) {
+    return { openLibrary: function () { go(libraryTab); },
+      showCloud:cloud && cloud.show, hideSettings:cloud && cloud.hide, bindCard: function (card,c,style) {
       cards = cards.filter(function (r) { return r.live(); });
       cards.push(W.bindPair(api,flow,card,c,style));
     } };

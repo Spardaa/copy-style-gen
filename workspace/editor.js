@@ -183,20 +183,37 @@
         ui.focus(body.querySelector('[data-do="recognize"]'));
       });
     }
+    function showIfRemoved() {
+      if (C.byId(ui.data().items, item.id)) return false;
+      ui.urls.clear();
+      ui.show('removed', '条目已移除', '<p role="status">这一条已在另一台设备上移除。</p>', btn('close', '关闭'));
+      return true;
+    }
     function detail(a) {
       if (a) {
         item = C.copy(a);
         op = sync.begin(ui.data(), [a.id]);
-      }
+      } else if (showIfRemoved()) return;
       ui.urls.clear();
       ui.show('detail', V.kinds[item.kind] + '详情', V.detail(op.base, item, icons, ui.urls),
-        btn('saveTags', '保存标签') + btn('chooseDetail', ui.chosen(item) ? '移出组合' : '加入组合', 'cta'));
+        btn('removeItem', '移除') + btn('saveTags', '保存标签') +
+        btn('chooseDetail', ui.chosen(item) ? '移出组合' : '加入组合', 'cta'));
+      if (item.files) ui.urls.prepare(item);
+    }
+    function removeItem() {
+      if (!ui.ready()) return ui.note('请等待读取完成或刷新后重试');
+      var scope = sync.cloud ? '同步后，这一条会从所有设备的积累库中消失。云端的文件会保留，不会删除。' :
+        '只从本页暂存中移除，不影响其他设备，也不会删除云端文件。';
+      if (window.confirm('确认移除这条' + V.kinds[item.kind] + '吗？' + scope)) {
+        ui.submit(op, { type: 'remove', id: item.id });
+      }
     }
     function saveDetail(text, chooseAfter, pattern) {
       var change = C.copy(item);
       change.text = text;
       if (chooseAfter && C.same(change, C.byId(op.base.items, item.id))) { ui.close(); ui.choose(change); return; }
       ui.submit(op, { type: 'item', item: change }, function () {
+        if (showIfRemoved()) return;
         if (chooseAfter) ui.choose(change);
         if (!chooseAfter && (text !== item.text || pattern)) detail(C.byId(ui.data().items, item.id));
         else ui.close();
@@ -288,12 +305,17 @@
       }
       ui.submit(op, c, function () { manage(c.create ? c : null); });
     }
-    function reconcile() {
+    function reconcile(mode) {
+      if (mode === 'detail' && item) showIfRemoved();
       Object.keys(drafts).forEach(function (k) { drafts[k].draft.reconcile(ui.data()); });
     }
     function redo() {
       var data = ui.data();
-      if (labelForm) {
+      if (op.change.type === 'remove') {
+        if (!op.result.differences.remote.item) return ui.close();
+        op = sync.begin(op.conflictBase, [item.id], null, false, op.operationId);
+        ui.submit(op, { type: 'remove', id: item.id });
+      } else if (labelForm) {
         var name = labelForm.change.name;
         label(labelForm.action, C.resolve(data, labelForm.id));
         $('newName').value = name;
@@ -336,6 +358,7 @@
         case 'undo': entry.draft.undo(); break;
         case 'saveItem': saveItem(); break;
         case 'backDetail': detail(); break;
+        case 'removeItem': removeItem(); break;
         case 'chooseDetail': saveDetail(item.text, true); break;
         case 'saveTags': saveDetail(item.text); break;
         case 'restoreText': saveDetail(item.original); break;

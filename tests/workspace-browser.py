@@ -30,7 +30,7 @@ def serve(route):
     req = route.request
     path = urlsplit(req.url).path
     file = (ROOT / path.lstrip('/')).resolve()
-    if req.url.startswith(ORIGIN + '/') and ROOT in file.parents and file.is_file() and (
+    if req.url.startswith((ORIGIN + '/', 'http://workspace.test/', 'https://workspace.test/')) and ROOT in file.parents and file.is_file() and (
             path == '/index.html' or file.suffix in ('.js', '.png')):
         route.fulfill(path=file)
     else:
@@ -79,6 +79,29 @@ def layout(page):
     }''')
 
 
+def interrupted_reads(page):
+    # 选择后替换了上传按钮，焦点可能落回 body。用真正的键盘事件和关闭按钮中心点击。
+    page.evaluate("""() => {
+      window.savedSlice = File.prototype.slice;
+      File.prototype.slice = function () { throw new Error('fixture'); };
+    }""")
+    try:
+        for opener, action, state in [('storeBtn', 'file', 'fileState'), ('findBtn', 'queryFile', 'queryState')]:
+            for escape in [True, False]:
+                page.click('#' + opener)
+                with page.expect_file_chooser() as chooser:
+                    page.click('#sheet [data-do=' + action + ']')
+                chooser.value.set_files({'name':'fixture.png', 'mimeType':'image/png', 'buffer':b'fixture'})
+                page.wait_for_function("id => document.getElementById(id).textContent.includes('读取中断')", arg=state)
+                if escape:
+                    page.keyboard.press('Escape')
+                else:
+                    page.click('#sheetClose')
+                assert page.is_hidden('#sheet') and page.evaluate('document.activeElement.id') == opener
+    finally:
+        page.evaluate('() => { File.prototype.slice = window.savedSlice; delete window.savedSlice; }')
+
+
 def run(browser, width, height, clips):
     page = browser.new_page(viewport={'width':width, 'height':height}, reduced_motion='reduce', has_touch=width == 390)
     page.set_default_timeout(10000)
@@ -92,6 +115,7 @@ def run(browser, width, height, clips):
     assert page.is_visible('#settingsModal')
     page.click('[data-go=library]')
     assert page.is_hidden('#settingsModal') and page.is_visible('#library')
+    interrupted_reads(page)
     if width == 390:
         page.click('[data-do=filter]')
         page.click('#sheet [data-do=tag][data-id=blue]')
@@ -167,9 +191,75 @@ def run(browser, width, height, clips):
             flight_touch(page)
         phase = 'reference'
         reference_rounds(page, width)
+        if width == 390:
+            phase = 'phone'
+            phone_actions(page)
     print(width, height, '中止请求的阶段、协议和类型', failures, flush=True)
     assert not errors and all(kind == 'blob' and resource in ('media','image') for _,kind,resource in failures)
     page.close()
+
+
+def phone_actions(page):
+    # 两个来源都由路由在本机响应。用浏览器实际的安全上下文、图片编码和 ClipboardItem。
+    for protocol in ('http', 'https'):
+        page.goto(protocol + '://workspace.test/index.html')
+        assert page.evaluate('isSecureContext') == (protocol == 'https')
+        assert page.is_visible('#settingsModal')
+        page.click('[data-go=library]')
+        page.click('#storeBtn')
+        page.evaluate("""async () => {
+          const c = document.createElement('canvas'); c.width=720; c.height=960;
+          c.getContext('2d').fillRect(0,0,720,960);
+          const jpg=await new Promise(done=>c.toBlob(done,'image/jpeg'));
+          const dt=new DataTransfer();
+          dt.items.add(new File([jpg],'fixture.jpeg',{type:jpg.type}));
+          localFile.files=dt.files;
+          localFile.dispatchEvent(new Event('change',{bubbles:true}));
+          if (!isSecureContext) return;
+          Object.defineProperty(navigator,'clipboard',{value:{write:async ([item])=>{
+            const clicked=window.event && window.event.type==='click';
+            const blob=await item.getType('image/png');
+            const bytes=new Uint8Array(await blob.slice(0,8).arrayBuffer());
+            window.wrote=clicked && blob.type==='image/png' && bytes.join(',')==='137,80,78,71,13,10,26,10';
+          }}});
+          Object.defineProperty(navigator,'canShare',{value:()=>true});
+          Object.defineProperty(navigator,'share',{value:async ({files:[file]})=>{
+            window.shared=window.event && window.event.type==='click' && file instanceof File &&
+              file.type==='image/jpeg' && file.size===jpg.size;
+          }});
+        }""")
+        page.click('[data-do=manual]')
+        page.click('[data-do=saveItem]')
+        page.click('.tile-title')
+        if protocol == 'https':
+            page.click('#mediaCopy')
+            page.wait_for_function('window.wrote===true')
+            assert page.inner_text('#sheetNote') == '已复制'
+            page.click('#mediaDownload')
+            assert page.evaluate('window.shared===true') and page.is_visible('#sheet')
+            page.evaluate("() => { navigator.clipboard.write=async ()=>{throw Error('private-marker')}; }")
+        else:
+            with page.expect_download() as download:
+                page.click('#mediaDownload')
+            assert download.value.failure() is None
+            assert page.is_visible('#sheet') and page.is_visible('#library')
+        page.click('#mediaCopy')
+        page.wait_for_function("(document.querySelector('#mediaFallback img') || {}).naturalWidth===720")
+        assert '长按图片可以拷贝或存储' in page.inner_text('#mediaFallback')
+        assert 'private-marker' not in page.inner_text('#sheet')
+        assert page.evaluate("""() => {
+          const img=document.querySelector('#mediaFallback img'),r=img.getBoundingClientRect();
+          return img.src.startsWith('blob:') && r.width>document.querySelector('.hero-img.detail').clientWidth &&
+            document.elementFromPoint(r.x+r.width/2,r.y+24)===img && sheetBody.scrollWidth===sheetBody.clientWidth;
+        }""")
+        assert page.evaluate('Object.keys(sessionStorage).sort()') == ['ssorcon.module','ssorcon.settingsClosed']
+        page.reload()
+        assert page.is_visible('#library') and page.is_hidden('#settingsModal') and page.is_hidden('#sheet')
+        assert page.locator('.tile').count() == 0
+        page.click('[data-go=studio]')
+        page.reload()
+        assert page.is_visible('#studio') and page.is_hidden('#settingsModal')
+    print('390 HTTP 长按大图、HTTPS PNG 和分享调用、标签页重载通过',flush=True)
 
 
 def native_control(page, clip):
@@ -312,6 +402,7 @@ def reference_rounds(page, width):
     page.click('[data-go=library]')
     page.evaluate("""() => {
       document.getElementById('apiKey').value='fixture';
+      Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copiedTitle=text}}});
       window.fetch=async (_,options)=>{
         const p=JSON.parse(options.body);
         if (p.tools) throw Error('unexpected tools');
@@ -358,6 +449,24 @@ def reference_rounds(page, width):
         page.click('[data-do=runQuery]')
         page.click('[data-do=quitQuery]')
         assert page.locator('#listing .excerpt').all_text_contents() == saved
+    first = page.locator('#listing .tile').first
+    first.locator('[data-do=copyItem]').click()
+    assert page.is_hidden('#sheet') and page.evaluate('window.copiedTitle') == saved[0]
+    first.locator('[data-do=choose]').click()
+    assert page.is_hidden('#sheet') and '已选 1 项' in page.text_content('#bar')
+    first.locator('.tile-meta').click()
+    assert page.inner_text('#sheetTitle') == '标题详情'
+    fits(page)
+    for action in ('removeItem','saveTags','chooseDetail'):
+        hit(page, '#sheetFoot [data-do=' + action + ']')
+    page.once('dialog', lambda dialog: dialog.dismiss())
+    page.click('[data-do=removeItem]')
+    assert page.is_visible('#sheet') and page.inner_text('#total') == '5 条'
+    page.once('dialog', lambda dialog: dialog.accept())
+    page.click('[data-do=removeItem]')
+    page.wait_for_selector('#sheet',state='hidden')
+    assert page.locator('#listing .excerpt').all_text_contents() == saved[1:]
+    assert page.inner_text('#total') == '4 条' and '已选 0 项' in page.text_content('#bar')
     print(width,'首次查询、同分交错排序、取消及增选后换图通过',flush=True)
 
 
@@ -454,6 +563,9 @@ def flow(page, width):
     assert '暂时没有相同标签' in page.inner_text('[data-group=body]')
     fits(page)
     reachable(page,'#findBtn,.match-box button,.match-group button')
+    click('[data-group=template] .tile-title')
+    assert page.inner_text('#sheetTitle') == '成品模版详情'
+    page.keyboard.press('Escape')
     click('[data-group=template] [data-do=choose]')
     if width == 390:
         click('[data-do=peek]')

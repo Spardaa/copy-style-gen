@@ -229,6 +229,15 @@ press(ids['tab-lib'], 'ArrowLeft');
 press(ids['tab-api'], 'ArrowLeft');
 assert.strictEqual(doc.activeElement, ids['tab-about'], '向左应从首个标签绕回末尾');
 assert.strictEqual(ids['pane-about'].hidden, false);
+assert.strictEqual(press(ids['tab-about'], 'Home'), true);
+assert.strictEqual(doc.activeElement, ids['tab-api']);
+assert.strictEqual(ids['pane-api'].hidden, false);
+assert.strictEqual(ids['tab-about'].tabIndex, -1);
+assert.strictEqual(press(ids['tab-api'], 'End'), true);
+assert.strictEqual(doc.activeElement, ids['tab-about']);
+assert.strictEqual(ids['tab-about'].getAttribute('aria-selected'), 'true');
+assert.strictEqual(ids['pane-api'].hidden, true);
+assert.strictEqual(ids['pane-about'].hidden, false);
 
 press(doc, 'Escape');
 assert.strictEqual(ids.settingsModal.hidden, true);

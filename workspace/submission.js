@@ -16,7 +16,14 @@
         foot.innerHTML = '<span role="status">文件已上传，尚未入库</span>' + btn('later','稍后处理') + btn('resume','继续登记','cta');
       } else if (result.state === 'conflict') {
         ui.refresh(false);
-        foot.innerHTML = V.diffText(result.differences) + btn('remote', '用最新版') + btn('redo', '按新版重做', 'cta');
+        var diff = result.differences;
+        if (submission.op.change.type === 'remove') {
+          foot.innerHTML = diff.remote.item ?
+            '<p class="field-help" role="alert">这一条在另一台设备上改过。</p>' +
+            '<div class="remove-diff" tabindex="0" role="region" aria-label="条目改动">' + V.diffText(diff) + '</div>' +
+            btn('remote', '取消') + btn('redo', '仍然移除', 'cta') :
+            '<p role="status">这一条已在另一台设备上移除。</p>' + btn('remote', '关闭');
+        } else foot.innerHTML = V.diffText(diff) + btn('remote', '用最新版') + btn('redo', '按新版重做', 'cta');
       } else if (result.state === 'uncertain') {
         foot.innerHTML = '<span role="status">' + (submission.op.cancelRequested ? '取消待确认' : '待确认') +
           '</span>' + btn('check', '重新核对') + btn('later', '先离开') +
@@ -61,7 +68,8 @@
         current.done();
         if (current.op.registered) return ui.detail(current.op.registered);
         var change = current.op.change;
-        if (change.create && change.type === 'dim') note('已添加维度，点「添加值」继续');
+        if (change.type === 'remove') note(sync.cloud ? '已从积累库移除' : '已从本页暂存移除');
+        else if (change.create && change.type === 'dim') note('已添加维度，点「添加值」继续');
         else if (change.create && change.type === 'tag') note('已添加值，可用于录入和筛选');
         else note(sync.cloud ? '已存入云端' : '本页暂存');
       } else showResult(result);

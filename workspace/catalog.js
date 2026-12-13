@@ -193,6 +193,11 @@
         item.tags = change.item.tags.slice();
         if (!item.files) item.text = change.item.text;
       }
+    } else if (change.type === 'remove') {
+      var removed = byId(next.items, change.id);
+      if (!removed) throw 'invalid';
+      // 标签关系、句式和文件引用都在条目上。保留标签表和历次操作记录。
+      next.items.splice(next.items.indexOf(removed), 1);
     } else if (change.type === 'pair') {
       var pair = change.items;
       if (pair.length !== 2 || pair[0].kind !== 'title' || pair[1].kind !== 'body' ||
@@ -208,13 +213,14 @@
   // 只比较本次修改依赖的内容。新增同名、合并范围和已移走的标签也在内。
   function snapshot(data, c, base) {
     var ids, dims = [], result = {};
-    if (c.type === 'item') {
-      result.item = byId(data.items, c.item.id);
+    if (c.type === 'item' || c.type === 'remove') {
+      var removing = c.type === 'remove', itemId = removing ? c.id : c.item.id;
+      result.item = byId(data.items, itemId);
       if (result.item) result.selected = result.item.tags.map(function (id) {
         return (byId(data.values, id) || {}).name;
       });
-      var original = byId(base.items, c.item.id);
-      ids = unique(c.item.tags.concat(original ? original.tags : []));
+      var original = byId(base.items, itemId);
+      ids = unique((removing ? [] : c.item.tags).concat(original ? original.tags : []));
     } else if (c.type === 'pair') {
       ids = unique(c.items[0].tags.concat(c.items[1].tags));
     } else {

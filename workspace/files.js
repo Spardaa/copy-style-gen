@@ -309,6 +309,10 @@
     }
     async function inventory() {
       var d = await latest(), rows = [], page, offset = 0;
+      // 移除只撤下目录条目。入库操作仍有记录，保留的完整文件无需再次登记。
+      function retained(g) {
+        return !g.unknown && !g.active && !g.missing.length && !!d.operations[g.operationId];
+      }
       if (store.inventory) {
         if (api.locked()) throw 'verify';
         var groups = await store.inventory();
@@ -316,6 +320,7 @@
         if (api.locked()) throw 'verify';
         groups.forEach(function (g) {
           var item = C.byId(d.items,g.itemId);
+          if (!item && retained(g)) return;
           if (item && item.files && item.files.source.operationId === g.operationId &&
               g.plan.every(function (p) { return item.files[p.role] && item.files[p.role].key === p.key; })) return;
           if (item || d.operations[g.operationId]) g.reselect = false;
@@ -328,7 +333,7 @@
       do {
         page = await store.page(offset,1000);
         page.forEach(function (g) {
-          if (C.byId(d.items,g.itemId)) return;
+          if (C.byId(d.items,g.itemId) || retained(g)) return;
           g.pending = g.active || !!d.operations[g.operationId] || g.missing.indexOf('source') >= 0;
           rows.push(g);
         });
